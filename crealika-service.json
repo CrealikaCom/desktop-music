@@ -1,0 +1,9 @@
+{
+  "id": "music",
+  "name": "Music",
+  "version": "0.1.0",
+  "description": "Generate music on your computer.",
+  "runtime": "node",
+  "entry": "server.js",
+  "engines": []
+}

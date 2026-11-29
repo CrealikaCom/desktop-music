@@ -1,0 +1,204 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { createModels } from '../src/models.js';
+
+async function tempDir(t) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'desktop-music-test-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+async function listen(t, handle) {
+  const server = http.createServer(handle);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise((resolve) => {
+    server.closeAllConnections();
+    server.close(resolve);
+  }));
+  return 'http://127.0.0.1:' + server.address().port;
+}
+
+async function bodyOf(req) {
+  const data = [];
+  for await (const chunk of req) data.push(chunk);
+  return Buffer.concat(data);
+}
+
+function reply(res, body, status = 200) {
+  res.writeHead(status, { 'content-type': 'application/json' });
+  res.end(JSON.stringify(body));
+}
+
+test('Desktop session, private playback and account-scoped MP3 publication', { timeout: 20000 }, async (t) => {
+  const tmp = await tempDir(t);
+  const output = path.join(tmp, 'output');
+  await fs.mkdir(output);
+  const id = '12345678-1234-4321-a123-123456789abc';
+  const audio = Buffer.from('ID3 fixture bytes');
+  await fs.writeFile(path.join(output, id + '.mp3'), audio);
+  await fs.writeFile(path.join(output, id + '.json'), JSON.stringify({
+    id, caption: 'Jazz piano', lyrics: '', model: 'ace-step-1.5', modelName: 'ACE-Step 1.5 Turbo',
+    createdAt: '2026-01-01T00:00:00Z', duration: 15, loop: false, seed: 8,
+  }));
+
+  let subject = null;
+  let tokenSubject = null;
+  let uploads = 0;
+  let received = [];
+  const errors = [];
+  const issuer = 'https://crealika.com/auth';
+  function accessToken() {
+    const payload = Buffer.from(JSON.stringify({ iss: issuer, sub: tokenSubject ?? subject })).toString('base64url');
+    return 'header.' + payload + '.signature';
+  }
+
+  const base = await listen(t, async (req, res) => {
+    const url = new URL(req.url, base);
+    try {
+      if (url.pathname.startsWith('/v1/')) assert.equal(req.headers.authorization, 'Bearer host-token');
+      if (url.pathname === '/v1/preferences') return reply(res, { locale: 'en', theme: 'dark' });
+      if (url.pathname === '/v1/services') return reply(res, { services: [{ id: 'music', current: true }] });
+      if (url.pathname === '/v1/session') {
+        return reply(res, subject
+          ? { mode: 'signed-in', issuer, user: { sub: subject, username: 'listener' }, resources: [base] }
+          : { mode: 'guest' });
+      }
+      if (url.pathname === '/v1/token') {
+        assert.equal(url.searchParams.get('resource'), base);
+        return reply(res, { access_token: accessToken() });
+      }
+      assert.equal(req.headers.authorization, 'Bearer ' + accessToken());
+      if (url.pathname === '/api/v1/uploads') {
+        const input = JSON.parse(await bodyOf(req));
+        assert.deepEqual(input, { filename: id + '.mp3', size: audio.length, sha256: createHash('sha256').update(audio).digest('hex') });
+        uploads++;
+        received = [];
+        return reply(res, { uploadId: 'receipt', chunkSize: 10, chunks: 2, chunkPath: '/upload/{index}?t=fixture' }, 201);
+      }
+      if (/^\/upload\/\d$/.test(url.pathname)) {
+        assert.equal(url.searchParams.get('t'), 'fixture');
+        const content = await bodyOf(req);
+        assert.equal(Number(req.headers['content-length']), content.length);
+        received.push(content);
+        return reply(res, {});
+      }
+      assert.equal(url.pathname, '/api/v1/uploads/receipt/complete');
+      assert.deepEqual(Buffer.concat(received), audio);
+      const input = JSON.parse(await bodyOf(req));
+      assert.equal(input.title, 'Jazz piano');
+      assert.equal(input.durationMs, 15000);
+      assert.equal(input.metadata.generator, 'Crealika Desktop Music');
+      return reply(res, { id: 'music-asset-' + uploads }, 201);
+    } catch (error) {
+      errors.push(error);
+      return reply(res, { error: error.message }, 400);
+    }
+  });
+  const proc = spawn(process.execPath, [fileURLToPath(new URL('../server.js', import.meta.url))], {
+    env: {
+      ...process.env, CREALIKA_HOME: tmp, CREALIKA_OUTPUT_DIR: output, CREALIKA_DATA_DIR: path.join(tmp, 'data'),
+      CREALIKA_SERVICE_ID: 'music', CREALIKA_SERVICE_SECRET: 'launch-secret', CREALIKA_LAUNCHER_TOKEN: 'host-token',
+      CREALIKA_LAUNCHER_URL: base, CREALIKA_MEDIA_URL: base,
+    },
+  });
+  const exited = once(proc, 'exit');
+  t.after(async () => {
+    proc.kill();
+    await exited;
+  });
+  const ready = await new Promise((resolve, reject) => {
+    let stdout = '';
+    let stderr = '';
+    proc.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
+    proc.stdout.setEncoding('utf8').on('data', (chunk) => {
+      stdout += chunk;
+      const line = /^CREALIKA_READY ([^\n]+)\n/m.exec(stdout);
+      if (line) resolve('http://127.0.0.1:' + JSON.parse(line[1]).port);
+    });
+    proc.on('error', reject);
+    proc.on('exit', () => reject(new Error('Service exited: ' + stderr)));
+  });
+  assert.equal((await fetch(ready + '/api/state')).status, 403);
+  const launch = await fetch(ready + '/crealika/launch?secret=launch-secret', { redirect: 'manual' });
+  assert.equal(launch.status, 303);
+  const cookie = launch.headers.get('set-cookie').split(';')[0];
+  const request = (endpoint, init = {}) => fetch(ready + endpoint, { ...init, headers: { cookie, origin: ready, ...init.headers } });
+  assert.match(await (await request('/')).text(), /Generate music/);
+  const state = await (await request('/api/state')).json();
+  assert.equal(state.media, false);
+  assert.equal(state.models.length, 2);
+  const list = async (query = '') => (await request('/api/tracks?' + query)).json();
+  assert.equal((await list('q=PIANO+jazz')).total, 1);
+  assert.equal((await list('model=ace-step-1.5-xl')).total, 0);
+  const stream = '/api/tracks/' + id + '/audio';
+  const part = await request(stream, { headers: { range: 'bytes=2-5' } });
+  assert.equal(part.status, 206);
+  assert.equal(part.headers.get('content-range'), 'bytes 2-5/' + audio.length);
+  assert.deepEqual(Buffer.from(await part.arrayBuffer()), audio.subarray(2, 6));
+  assert.equal((await request(stream, { headers: { range: 'bytes=999-' } })).status, 416);
+
+  const publish = () => request('/api/tracks/' + id + '/media', { method: 'POST' });
+  assert.equal((await publish()).status, 403);
+  subject = 'listener-one';
+  tokenSubject = 'listener-two';
+  assert.equal((await publish()).status, 401);
+  tokenSubject = null;
+  assert.equal((await (await request('/api/state')).json()).media, true);
+  const first = await Promise.all([publish(), publish()]);
+  assert.deepEqual(await Promise.all(first.map((response) => response.json())), [{ assetId: 'music-asset-1' }, { assetId: 'music-asset-1' }]);
+  assert.equal((await list()).tracks[0].published, true);
+  assert.equal(uploads, 1);
+  subject = 'listener-two';
+  assert.equal((await list()).tracks[0].published, false);
+  assert.deepEqual(await (await publish()).json(), { assetId: 'music-asset-2' });
+  assert.equal((await list()).tracks[0].published, true);
+  assert.deepEqual(errors, []);
+});
+
+test('downloads resume partial files and reuse verified weights across models', { timeout: 10000 }, async (t) => {
+  const tmp = await tempDir(t);
+  const content = Buffer.from('model bytes');
+  const ranges = [];
+  const base = await listen(t, (req, res) => {
+    const start = Number(req.headers.range?.match(/\d+/)?.[0] ?? 0);
+    ranges.push(start);
+    if (start) res.writeHead(206, { 'content-range': 'bytes ' + start + '-' + (content.length - 1) + '/' + content.length });
+    res.end(content.subarray(start));
+  });
+  const files = Object.fromEntries(['encoder', 'planner', 'vae', 'standard', 'xl'].map((key) => [
+    key, { name: key + '.gguf', url: base + '/model', size: content.length, sha256: createHash('sha256').update(content).digest('hex') },
+  ]));
+  const options = {
+    catalog: { files, models: [{ id: 'standard', dit: 'standard' }, { id: 'xl', dit: 'xl' }] },
+    dir: tmp, verificationFile: path.join(tmp, 'verified.json'),
+  };
+  await fs.writeFile(path.join(tmp, 'encoder.gguf.part'), content.subarray(0, 3));
+  const db = await createModels(options);
+  async function download(id) {
+    db.download(id);
+    for (;;) {
+      const { download: status } = await db.status();
+      if (!status) return;
+      assert.notEqual(status.stage, 'failed', status.error);
+      await delay(10);
+    }
+  }
+  await download('standard');
+  assert.deepEqual(ranges, [3, 0, 0, 0]);
+  await download('xl');
+  assert.deepEqual(ranges, [3, 0, 0, 0, 0]);
+  const restarted = await createModels(options);
+  assert.equal(await restarted.ready(restarted.model('xl')), true);
+  await fs.writeFile(path.join(tmp, 'encoder.gguf'), Buffer.alloc(content.length));
+  assert.equal(await restarted.ready(restarted.model('xl')), false);
+});

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Music · Crealika Desktop</title>
+  <link rel="stylesheet" href="/crealika-ui-core/themes/index.css">
+  <link rel="stylesheet" href="/crealika-ui-core/crealika-ui.css">
+  <link rel="stylesheet" href="/style.css">
+  <!--preferences-->
+  <script src="/crealika-ui-core/crealika-prefs.js"></script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <main class="music">
+    <nav class="tabs" role="tablist" aria-label="Music">
+      <button id="tab-generate" type="button" role="tab" aria-controls="panel-generate" aria-selected="true">Generate</button>
+      <button id="tab-history" type="button" role="tab" aria-controls="panel-history" aria-selected="false" tabindex="-1">History</button>
+      <button id="tab-models" type="button" role="tab" aria-controls="panel-models" aria-selected="false" tabindex="-1">Models</button>
+    </nav>
+    <p id="connection-error" class="error" role="status" hidden></p>
+
+    <section id="panel-generate" class="studio" role="tabpanel" aria-labelledby="tab-generate">
+      <form id="form" class="panel composer">
+        <h1>Generate music</h1>
+        <div class="cr-field">
+          <label for="caption">Describe the sound</label>
+          <textarea id="caption" class="cr-input" rows="4" maxlength="1000" required placeholder="A dusty jazz piano, warm bass and brushed drums…"></textarea>
+        </div>
+        <div class="cr-field">
+          <label for="lyrics">Lyrics <span class="muted">· optional</span></label>
+          <textarea id="lyrics" class="cr-input" rows="3" maxlength="5000" placeholder="Leave blank for an instrumental track"></textarea>
+        </div>
+        <div class="cr-field">
+          <label for="model">Model</label>
+          <select id="model" class="cr-input" required></select>
+        </div>
+        <div id="model-notice" class="notice" hidden>
+          <span id="model-notice-text"></span>
+          <button id="choose-models" class="cr-button" type="button">Open Models</button>
+        </div>
+        <div class="fields">
+          <div class="cr-field">
+            <label for="duration">Duration</label>
+            <select id="duration" class="cr-input"><option selected value="30">30 sec</option></select>
+          </div>
+          <div class="cr-field">
+            <label for="seed">Seed <span class="muted">· optional</span></label>
+            <input class="cr-input" type="number" id="seed" min="0" max="2147483647" step="1" placeholder="Random">
+          </div>
+        </div>
+        <div class="loop-setting">
+          <label class="check"><input id="loop" type="checkbox"> Create a loop</label>
+          <p id="loop-hint" class="muted" hidden>Install FFmpeg to create loops.</p>
+        </div>
+        <div class="actions">
+          <button id="generate" class="cr-button cr-button-primary" type="submit" disabled>Generate MP3</button>
+          <button id="cancel" class="cr-button" type="button" hidden>Cancel</button>
+        </div>
+        <p id="form-error" class="error" role="alert" hidden></p>
+      </form>
+
+      <div class="panel playback">
+        <div class="playback-heading">
+          <h2>Playback</h2>
+          <span id="job-status" class="muted" role="status" hidden></span>
+        </div>
+        <div id="record" class="record-art" aria-hidden="true"><div class="record"></div></div>
+        <progress id="generation-progress" aria-label="Generation progress" hidden></progress>
+        <p id="job-error" class="error" role="alert" hidden></p>
+        <div id="latest"><p class="muted">Your latest track will appear here.</p></div>
+      </div>
+    </section>
+
+    <section id="panel-history" class="panel secondary" role="tabpanel" aria-labelledby="tab-history" hidden>
+      <div class="section-heading">
+        <h1>Track history</h1>
+        <p class="muted" id="output-dir"></p>
+      </div>
+      <div class="fields history-filters">
+        <label class="cr-field" for="history-query"><span>Search tracks</span><input id="history-query" class="cr-input" type="search" placeholder="Search by style, lyrics or model" maxlength="200"></label>
+        <label class="cr-field" for="history-model"><span>Filter by model</span><select id="history-model" class="cr-input"><option value="">All models</option></select></label>
+      </div>
+      <div id="history-list" class="track-list"></div>
+      <nav class="pagination" aria-label="History pages" id="history-pages" hidden>
+        <button id="previous" class="cr-button" type="button">Previous</button>
+        <span id="page-number" class="muted"></span>
+        <button id="next" class="cr-button" type="button">Next</button>
+      </nav>
+    </section>
+
+    <section id="panel-models" class="panel secondary" role="tabpanel" aria-labelledby="tab-models" hidden>
+      <div class="section-heading">
+        <h1>Local models</h1>
+        <p id="models-dir" class="muted"></p>
+      </div>
+      <div id="engine-notice" class="notice" hidden>
+        <div><strong>Install the ACE-Step engine</strong><p id="engine-path"></p> <a href="https://github.com/ServeurpersoCom/acestep.cpp#build" target="_blank" rel="noreferrer">Engine build instructions</a></div>
+      </div>
+      <div id="model-list" class="model-list"></div>
+    </section>
+  </main>
+</body>
+</html>
