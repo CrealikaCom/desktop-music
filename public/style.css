@@ -1,7 +1,7 @@
 [hidden] { display: none !important; }
 html { background: var(--cr-bg); }
 body { margin: 0; color: var(--cr-text); font: 400 15px/1.5 var(--cr-font); }
-.music { box-sizing: border-box; max-width: 1176px; margin: 0 auto; padding: 22px 26px 52px; }
+.music { padding: 22px 0 52px; }
 .muted { color: var(--cr-text-muted); }
 .error { color: var(--cr-danger); overflow-wrap: anywhere; }
 h1, h2, h3, p { margin: 0; }
@@ -56,8 +56,10 @@ textarea.cr-input { resize: vertical; font: inherit; min-height: 70px; }
   background: radial-gradient(circle, #17261e 0 9%, #bbd59c 10% 51%, #88a571 52% 62%, #a3bf8e 63%);
 }
 .record-art.is-active .record { animation: spin 4s linear infinite; }
+/* The bars stay below the bright centre of the record. */
+#spectrum { position: absolute; z-index: 2; left: 18px; bottom: 12px; width: calc(100% - 36px); height: calc(50% - 44px); opacity: .4; }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .record-art.is-active .record { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .record-art.is-active .record { animation: none; } #spectrum { display: none; } }
 progress { display: block; width: 100%; accent-color: var(--cr-accent); }
 #latest { min-height: 35px; }
 .section-heading { display: grid; gap: 4px; }
@@ -77,7 +79,7 @@ progress { display: block; width: 100%; accent-color: var(--cr-accent); }
 .model-license { display: grid; gap: 4px; font-size: .86rem; }
 .model-sources { display: flex; flex-wrap: wrap; gap: 4px 10px; }
 @media (max-width: 700px) {
-  .music { padding: 14px 14px 32px; }
+  .music { padding: 14px 0 32px; }
   .studio, .model-list { grid-template-columns: minmax(0, 1fr); }
   .panel { padding: 16px; }
   .record-art { min-height: 190px; }

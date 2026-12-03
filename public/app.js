@@ -1,4 +1,5 @@
 import { applyTheme, mountAppHeader, showToast } from '/crealika-ui-core/crealika-ui.js';
+import { createSpectrum } from '/spectrum.js';
 
 const $ = (id) => document.getElementById(id);
 const node = (tag, props = {}, ...children) => {
@@ -23,6 +24,7 @@ function message(id, value = '') {
   element.hidden = !value;
 }
 
+const showSpectrum = createSpectrum($('spectrum'));
 const tabs = ['generate', 'history', 'models'];
 const running = new Set(['starting', 'planning', 'synthesizing', 'looping', 'saving']);
 const phaseLabels = {
@@ -121,7 +123,9 @@ function renderComposer() {
   $('generation-progress').hidden = !busy;
   message('job-status', phaseLabels[phase]);
   message('job-error', state.generation?.error);
-  $('record').classList.toggle('is-active', Boolean(activePlayer && !activePlayer.paused && $('latest').contains(activePlayer)));
+  const playing = Boolean(activePlayer && !activePlayer.paused && $('latest').contains(activePlayer));
+  $('record').classList.toggle('is-active', playing);
+  if (playing) showSpectrum(activePlayer);
 }
 
 $('model').onchange = renderComposer;

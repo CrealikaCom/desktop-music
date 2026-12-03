@@ -12,7 +12,7 @@
   <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <main class="music">
+  <main class="cr-page music">
     <nav class="tabs" role="tablist" aria-label="Music">
       <button id="tab-generate" type="button" role="tab" aria-controls="panel-generate" aria-selected="true">Generate</button>
       <button id="tab-history" type="button" role="tab" aria-controls="panel-history" aria-selected="false" tabindex="-1">History</button>
@@ -65,7 +65,7 @@
           <h2>Playback</h2>
           <span id="job-status" class="muted" role="status" hidden></span>
         </div>
-        <div id="record" class="record-art" aria-hidden="true"><div class="record"></div></div>
+        <div id="record" class="record-art" aria-hidden="true"><div class="record"></div><canvas id="spectrum"></canvas></div>
         <progress id="generation-progress" aria-label="Generation progress" hidden></progress>
         <p id="job-error" class="error" role="alert" hidden></p>
         <div id="latest"><p class="muted">Your latest track will appear here.</p></div>
