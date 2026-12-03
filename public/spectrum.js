@@ -11,7 +11,8 @@ const TILT = 3; // dB per octave: music gets quieter towards the high notes.
  * The volume is applied after the analyzer, so quiet or muted music still moves the bars.
  */
 export function createSpectrum(canvas, audio) {
-  const paint = canvas.getContext('2d');
+  // Drawn by the CPU: with Vulkan on Linux a GPU canvas stays invisible in the Crealika Desktop window.
+  const paint = canvas.getContext('2d', { willReadFrequently: true });
   let context;
   let analyser;
   let gain;
