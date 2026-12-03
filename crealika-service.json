@@ -1,9 +1,9 @@
 {
   "id": "music",
   "name": "Music",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Generate music on your computer.",
   "runtime": "node",
   "entry": "server.js",
-  "engines": ["ace-step"]
+  "engines": ["ace-step", "yue2"]
 }

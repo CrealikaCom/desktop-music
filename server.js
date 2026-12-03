@@ -7,8 +7,8 @@ import {
   accessToken, launcherGet, preferences, preferencesMeta, readEnv, readJson, sendJson,
   sendText, serve, servicesRoute, serveUiCore, setPreferences,
 } from './lib/crealika-service.js';
-import { createEngine } from './src/engine.js';
-import { createGeneration, DURATIONS } from './src/generation.js';
+import { createEngines } from './src/engine.js';
+import { createGeneration } from './src/generation.js';
 import { createPublishing, mediaUrl } from './src/media.js';
 import { createModels } from './src/models.js';
 import { createTracks, MusicError, stat, TRACK_ID } from './src/storage.js';
@@ -17,17 +17,17 @@ const cfg = readEnv();
 const local = (file) => new URL(file, import.meta.url);
 const manifest = JSON.parse(await fs.readFile(local('./crealika-service.json'), 'utf8'));
 const catalog = JSON.parse(await fs.readFile(process.env.CREALIKA_MUSIC_CATALOG || local('./models.json'), 'utf8'));
-const modelsDir = path.join(cfg.modelsDir ?? path.join(cfg.home, 'models'), 'ace-step');
+const modelsDir = cfg.modelsDir ?? path.join(cfg.home, 'models');
 const models = await createModels({ catalog, dir: modelsDir, verificationFile: path.join(cfg.dataDir, 'models-verified.json') });
-const engine = createEngine({ dir: path.join(cfg.enginesDir ?? path.join(cfg.home, 'engines'), 'ace-step') });
+const engines = createEngines({ dir: cfg.enginesDir ?? path.join(cfg.home, 'engines') });
 const tracks = createTracks(cfg.outputDir);
-const generator = createGeneration({ engine, models, modelsDir, tracks, device: process.env.CREALIKA_MUSIC_DEVICE });
+const generator = createGeneration({ engines, models, tracks, device: process.env.CREALIKA_MUSIC_DEVICE });
 const publishing = createPublishing({
   dir: path.join(cfg.dataDir, 'publications'), tracks, token: (base) => accessToken(cfg, base), version: manifest.version,
 });
 const session = () => launcherGet(cfg, '/v1/session');
 
-process.on('exit', () => engine.terminate());
+process.on('exit', () => engines.terminate());
 
 const STATIC = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -92,7 +92,7 @@ async function route(req, res, url) {
 
   if (pathname === '/api/state' && method === 'GET') {
     const [account, prefs, modelState, engineState] = await Promise.all([
-      session().catch(() => null), preferences(cfg), models.status(), engine.status(),
+      session().catch(() => null), preferences(cfg), models.status(), engines.status(),
     ]);
     return sendJson(res, 200, {
       user: account?.user ? {
@@ -100,7 +100,7 @@ async function route(req, res, url) {
         id: createHash('sha256').update(JSON.stringify([account.issuer, account.user.sub])).digest('hex'),
       } : null,
       media: Boolean(mediaUrl(account)),
-      preferences: prefs, ...modelState, outputDir: cfg.outputDir, engine: engineState, durations: DURATIONS, generation: generator.current(),
+      preferences: prefs, ...modelState, outputDir: cfg.outputDir, engines: engineState, generation: generator.current(),
     });
   }
   if (pathname === '/api/preferences' && method === 'PUT') {

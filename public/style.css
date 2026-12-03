@@ -74,6 +74,8 @@ progress { display: block; width: 100%; accent-color: var(--cr-accent); }
 .pagination { justify-content: center; }
 .model-card .track-actions { margin-top: 3px; }
 .model-card a { color: var(--cr-accent); }
+.model-license { display: grid; gap: 4px; font-size: .86rem; }
+.model-sources { display: flex; flex-wrap: wrap; gap: 4px 10px; }
 @media (max-width: 700px) {
   .music { padding: 14px 14px 32px; }
   .studio, .model-list { grid-template-columns: minmax(0, 1fr); }

@@ -1,36 +1,53 @@
 {
-  "source": "https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF",
-  "license": "MIT",
   "files": {
     "encoder": {
+      "dir": "ace-step",
       "name": "Qwen3-Embedding-0.6B-Q8_0.gguf",
       "size": 784144960,
       "sha256": "972f23255e46adfe744a0eb9a0039f3c63988f65753b0968d776e8b27168c321",
       "url": "https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF/resolve/666ac70204440867d8c01ba4b119cc79c95b370a/Qwen3-Embedding-0.6B-Q8_0.gguf"
     },
     "planner": {
+      "dir": "ace-step",
       "name": "acestep-5Hz-lm-0.6B-Q8_0.gguf",
       "size": 709846656,
       "sha256": "bdaf9e292d4470f31c19cafeaca1b74936a114667e3a85e5d33b65247e9908ec",
       "url": "https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF/resolve/666ac70204440867d8c01ba4b119cc79c95b370a/acestep-5Hz-lm-0.6B-Q8_0.gguf"
     },
     "vae": {
+      "dir": "ace-step",
       "name": "vae-BF16.gguf",
       "size": 337420928,
       "sha256": "0599862ac5d15cd308e1d2e368373aea6c02e25ebd1737ad4a4562a0901b0ef8",
       "url": "https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF/resolve/666ac70204440867d8c01ba4b119cc79c95b370a/vae-BF16.gguf"
     },
     "turbo": {
+      "dir": "ace-step",
       "name": "acestep-v15-turbo-Q4_K_M.gguf",
       "size": 1445710272,
       "sha256": "55b4d8514850f3d0f82536f37e99673aaf48df802b5ae5b153eea32a2e2daa5e",
       "url": "https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF/resolve/666ac70204440867d8c01ba4b119cc79c95b370a/acestep-v15-turbo-Q4_K_M.gguf"
     },
     "xl": {
+      "dir": "ace-step",
       "name": "acestep-v15-xl-turbo-Q4_K_M.gguf",
       "size": 2989922688,
       "sha256": "475e60e8644b1f91eebc0cd25f24c060bed06e64a862b4e60ffafe634c740478",
       "url": "https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF/resolve/666ac70204440867d8c01ba4b119cc79c95b370a/acestep-v15-xl-turbo-Q4_K_M.gguf"
+    },
+    "yue2": {
+      "dir": "yue2",
+      "name": "YuE2-3B-Q8_0.gguf",
+      "size": 3810232064,
+      "sha256": "41121ce97786d7795a325bcf123ca196956c03bb252c9e75384cfc1f2fc19e6b",
+      "url": "https://huggingface.co/Serveurperso/YuE2-GGUF/resolve/e630f2b8f6aedf8254c3186438633c1b5eeaf80a/YuE2-3B-Q8_0.gguf"
+    },
+    "yue2-vae": {
+      "dir": "yue2",
+      "name": "YuE2-Vae-F32.gguf",
+      "size": 530497344,
+      "sha256": "93e49dfb1970e89ad64cacb17cf13b5d05f6bb30ef7ed3adae3050bcb728638a",
+      "url": "https://huggingface.co/Serveurperso/YuE2-GGUF/resolve/e630f2b8f6aedf8254c3186438633c1b5eeaf80a/YuE2-Vae-F32.gguf"
     }
   },
   "models": [
@@ -38,13 +55,72 @@
       "id": "ace-step-1.5",
       "name": "ACE-Step 1.5 Turbo",
       "description": "2B diffusion model for faster drafts and lower memory use.",
-      "dit": "turbo"
+      "engine": "ace-step",
+      "files": {
+        "encoder": "encoder",
+        "planner": "planner",
+        "vae": "vae",
+        "synth": "turbo"
+      },
+      "sources": [
+        {
+          "name": "GGUF files",
+          "url": "https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF"
+        }
+      ],
+      "license": {
+        "name": "MIT"
+      }
     },
     {
       "id": "ace-step-1.5-xl",
       "name": "ACE-Step 1.5 XL Turbo",
       "description": "4B diffusion model for more detail, with higher memory use.",
-      "dit": "xl"
+      "engine": "ace-step",
+      "files": {
+        "encoder": "encoder",
+        "planner": "planner",
+        "vae": "vae",
+        "synth": "xl"
+      },
+      "sources": [
+        {
+          "name": "GGUF files",
+          "url": "https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF"
+        }
+      ],
+      "license": {
+        "name": "MIT"
+      }
+    },
+    {
+      "id": "yue2-3b",
+      "name": "YuE2 3B",
+      "description": "Complete songs with vocals, up to 6 minutes. Sings English and Chinese lyrics. Needs about 6 GB of video memory.",
+      "engine": "yue2",
+      "files": {
+        "model": "yue2",
+        "vae": "yue2-vae"
+      },
+      "sources": [
+        {
+          "name": "YuE2-3B",
+          "url": "https://huggingface.co/m-a-p/YuE2-3B"
+        },
+        {
+          "name": "YuE2-Vae",
+          "url": "https://huggingface.co/m-a-p/YuE2-Vae"
+        },
+        {
+          "name": "GGUF files",
+          "url": "https://huggingface.co/Serveurperso/YuE2-GGUF"
+        }
+      ],
+      "license": {
+        "name": "CC BY-NC 4.0 with a permission for individual creators",
+        "url": "https://github.com/multimodal-art-projection/YuE/blob/main/MODEL_LICENSE",
+        "terms": "For non-commercial use. Individual creators may also publish and sell the songs they make with it. Companies need a separate license for commercial use. Illegal, harmful or deceptive use is not allowed."
+      }
     }
   ]
 }

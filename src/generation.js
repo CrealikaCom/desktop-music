@@ -2,11 +2,12 @@ import { randomInt, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { ENGINES } from './engine.js';
 import { gaplessMp3, makeLoop } from './loop.js';
 import { MusicError, stat } from './storage.js';
 
-export const DURATIONS = [15, 30, 60, 90, 120];
 const LOOP_HINT = ', seamless loop, consistent groove, no intro, no outro, no fade';
+const SONG_BITRATE = 192;
 const MAX_SEED = 2 ** 31 - 1;
 
 function inputOf(body, models) {
@@ -20,23 +21,81 @@ function inputOf(body, models) {
   if ((body.lyrics != null && typeof body.lyrics !== 'string') || lyrics.length > 5000) {
     throw new MusicError(400, 'lyrics', 'Lyrics must be at most 5,000 characters.');
   }
-  if (!model) throw new MusicError(400, 'model', 'Choose an ACE-Step model.');
-  if (!DURATIONS.includes(duration)) throw new MusicError(400, 'duration', 'Choose a supported duration.');
-  if (typeof loop !== 'boolean') throw new MusicError(400, 'loop', 'Invalid loop setting.');
+  if (!model) throw new MusicError(400, 'model', 'Choose a model.');
+  const engine = ENGINES[model.engine];
+  if (!engine.durations.includes(duration)) throw new MusicError(400, 'duration', 'Choose a supported duration.');
+  if (engine.songs && !lyrics) throw new MusicError(400, 'lyrics', model.name + ' needs lyrics to sing.');
+  if (typeof loop !== 'boolean' || (loop && !engine.loopTools)) throw new MusicError(400, 'loop', 'Invalid loop setting.');
   if (!Number.isInteger(seed) || seed < 0 || seed > MAX_SEED) throw new MusicError(400, 'seed', 'Seed must be between 0 and 2147483647.');
   return { caption, lyrics, duration, loop, seed, model };
 }
 
-async function encodeLoop(engine, codec, input, output, duration, signal) {
+async function encodeLoop(engines, codec, input, output, duration, signal) {
   const joined = path.join(path.dirname(output), 'loop.wav');
   const { wav, length } = makeLoop(await fs.readFile(input), duration);
   await fs.writeFile(joined, wav, { mode: 0o600 });
-  await engine.run(codec, ['-i', joined, '-o', output, '-b', '192'], 'Loop encoding', signal);
+  await engines.run(codec, ['-i', joined, '-o', output, '-b', '192'], 'Loop encoding', signal);
   await fs.writeFile(output, gaplessMp3(await fs.readFile(output), length));
 }
 
-export function createGeneration({ engine, models, modelsDir, tracks, device }) {
+export function createGeneration({ engines, models, tracks, device }) {
   let job = null;
+  const deviceArgs = device ? ['--device', device] : [];
+
+  // ACE-Step: ace-lm plans the track, ace-synth renders it.
+  async function makeTrack({ active, input, tools, dir, output, signal }) {
+    const { model, caption, lyrics, duration, seed, loop } = input;
+    const request = path.join(dir, 'request.json');
+    const files = models.paths(model);
+    const selection = { lm_model: path.basename(files.planner), synth_model: path.basename(files.synth) };
+    const generatedDuration = loop ? Math.round(duration * 1.4) + 2 : duration;
+    await fs.writeFile(request, JSON.stringify({
+      caption: caption + (loop ? LOOP_HINT : ''),
+      lyrics: lyrics || '[Instrumental]',
+      duration: generatedDuration,
+      seed,
+      lm_model: selection.lm_model,
+      use_cot_caption: !loop,
+    }), { mode: 0o600 });
+    const args = ['--models', path.dirname(files.planner), ...deviceArgs];
+    active.phase = 'planning';
+    await engines.run(tools.planner, [...args, '--request', request], 'Music planning', signal);
+    const plan = JSON.parse(await fs.readFile(path.join(dir, 'request0.json'), 'utf8'));
+    if (typeof plan.audio_codes !== 'string' || !plan.audio_codes) throw new Error('ACE-Step returned no audio codes.');
+    const synthesis = path.join(dir, 'track.json');
+    await fs.writeFile(synthesis, JSON.stringify({
+      ...plan, ...selection, duration: generatedDuration, seed,
+      synth_batch_size: 1, output_format: loop ? 'wav16' : 'mp3',
+    }), { mode: 0o600 });
+    active.phase = 'synthesizing';
+    await engines.run(tools.synth, [...args, '--request', synthesis], 'Audio synthesis', signal);
+    if (loop) {
+      active.phase = 'looping';
+      await encodeLoop(engines, tools.codec, path.join(dir, 'track0.wav'), output, duration, signal);
+    } else {
+      await fs.rename(path.join(dir, 'track0.mp3'), output);
+    }
+    return {
+      ...(Number.isFinite(plan.bpm) && plan.bpm > 0 ? { bpm: plan.bpm } : {}),
+      ...(typeof plan.keyscale === 'string' && plan.keyscale ? { key: plan.keyscale } : {}),
+    };
+  }
+
+  // YuE2: yue-synth writes the score and the song in one run. The song may end before the chosen duration.
+  async function makeSong({ active, input, tools, dir, output, signal }) {
+    const { model, caption, lyrics, duration, seed } = input;
+    const request = path.join(dir, 'request.json');
+    const files = models.paths(model);
+    await fs.writeFile(request, JSON.stringify({
+      style: caption, lyrics, duration, lm_seed: seed, seed, output_format: 'mp3', mp3_bitrate: SONG_BITRATE,
+    }), { mode: 0o600 });
+    active.phase = 'synthesizing';
+    await engines.run(tools.synth, [
+      '--model', files.model, '--vae', files.vae, '--request', request, '--out', output, ...deviceArgs,
+    ], 'Song generation', signal);
+    const size = (await stat(output))?.size ?? 0;
+    return { duration: Math.round(size * 8 / (SONG_BITRATE * 1000)) };
+  }
 
   function current() {
     if (!job) return null;
@@ -50,48 +109,19 @@ export function createGeneration({ engine, models, modelsDir, tracks, device }) 
     let dir;
     try {
       if (!await models.ready(model)) throw new Error('Download and verify the selected model first.');
-      const { planner, synth, codec } = await engine.require(loop);
+      const tools = await engines.require(model.engine, loop);
       signal.throwIfAborted();
       dir = await fs.mkdtemp(path.join(os.tmpdir(), 'crealika-music-'));
-      const request = path.join(dir, 'request.json');
-      const planFile = path.join(dir, 'request0.json');
-      const selection = models.engineFiles(model);
-      const generatedDuration = loop ? Math.round(duration * 1.4) + 2 : duration;
-      await fs.writeFile(request, JSON.stringify({
-        caption: caption + (loop ? LOOP_HINT : ''),
-        lyrics: lyrics || '[Instrumental]',
-        duration: generatedDuration,
-        seed,
-        lm_model: selection.lm_model,
-        use_cot_caption: !loop,
-      }), { mode: 0o600 });
-      const args = ['--models', modelsDir, ...(device ? ['--device', device] : [])];
-      active.phase = 'planning';
-      await engine.run(planner, [...args, '--request', request], 'Music planning', signal);
-      const plan = JSON.parse(await fs.readFile(planFile, 'utf8'));
-      if (typeof plan.audio_codes !== 'string' || !plan.audio_codes) throw new Error('ACE-Step returned no audio codes.');
-      const synthesis = path.join(dir, 'track.json');
-      await fs.writeFile(synthesis, JSON.stringify({
-        ...plan, ...selection, duration: generatedDuration, seed,
-        synth_batch_size: 1, output_format: loop ? 'wav16' : 'mp3',
-      }), { mode: 0o600 });
-      active.phase = 'synthesizing';
-      await engine.run(synth, [...args, '--request', synthesis], 'Audio synthesis', signal);
-
-      const output = path.join(dir, 'track0.mp3');
-      if (loop) {
-        active.phase = 'looping';
-        await encodeLoop(engine, codec, path.join(dir, 'track0.wav'), output, duration, signal);
-      }
+      const output = path.join(dir, 'output.mp3');
+      const make = ENGINES[model.engine].songs ? makeSong : makeTrack;
+      const details = await make({ active, input, tools, dir, output, signal });
       const audio = await stat(output);
-      if (!audio?.isFile() || !audio.size) throw new Error('ACE-Step returned no MP3 file.');
+      if (!audio?.isFile() || !audio.size) throw new Error('The engine returned no MP3 file.');
       active.phase = 'saving';
       await tracks.save({
         id: active.id, createdAt: new Date().toISOString(), caption, lyrics, seed, loop,
         model: model.id, modelName: model.name,
-        duration,
-        ...(Number.isFinite(plan.bpm) && plan.bpm > 0 ? { bpm: plan.bpm } : {}),
-        ...(typeof plan.keyscale === 'string' && plan.keyscale ? { key: plan.keyscale } : {}),
+        duration, ...details,
       }, output, signal);
       active.trackId = active.id;
       active.phase = 'done';

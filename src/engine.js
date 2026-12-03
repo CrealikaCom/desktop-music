@@ -24,18 +24,28 @@ async function findExecutable(name, directories) {
   return null;
 }
 
-export function createEngine({ dir, env = process.env }) {
+// Durations are in seconds. ACE-Step makes a track of the chosen length; YuE2 writes a song that ends by itself
+// and stops at the chosen length.
+export const ENGINES = {
+  'ace-step': {
+    name: 'acestep.cpp', tools: { planner: 'ace-lm', synth: 'ace-synth' }, loopTools: { codec: 'mp3-codec' },
+    durations: [15, 30, 60, 90, 120], defaultDuration: 30,
+  },
+  yue2: {
+    name: 'yue2.cpp', tools: { synth: 'yue-synth' },
+    durations: [60, 120, 180, 240, 300, 360], defaultDuration: 360, songs: true,
+  },
+};
+
+export function createEngines({ dir, env = process.env }) {
   const paths = (env.PATH ?? env.Path ?? '').split(path.delimiter).filter((item) => path.isAbsolute(item));
-  const directories = env.CREALIKA_MUSIC_ENGINE_DIR ? [env.CREALIKA_MUSIC_ENGINE_DIR] : [dir, ...paths];
   let child = null;
 
-  async function binaries() {
-    const [planner, synth, codec] = await Promise.all([
-      findExecutable('ace-lm', directories),
-      findExecutable('ace-synth', directories),
-      findExecutable('mp3-codec', directories),
-    ]);
-    return { planner, synth, codec };
+  // The programs by role, or null when one of them is missing.
+  async function find(id, tools) {
+    const directories = env.CREALIKA_MUSIC_ENGINE_DIR ? [env.CREALIKA_MUSIC_ENGINE_DIR] : [path.join(dir, id), ...paths];
+    const found = await Promise.all(Object.entries(tools ?? {}).map(async ([role, name]) => [role, await findExecutable(name, directories)]));
+    return found.length && found.every(([, file]) => file) ? Object.fromEntries(found) : null;
   }
 
   function run(file, args, label, signal) {
@@ -75,16 +85,20 @@ export function createEngine({ dir, env = process.env }) {
 
   return {
     async status() {
-      const { planner, synth, codec } = await binaries();
-      return { ready: Boolean(planner && synth), looping: Boolean(codec), dir };
+      return Object.fromEntries(await Promise.all(Object.entries(ENGINES).map(async ([id, engine]) => {
+        const [tools, loopTools] = await Promise.all([find(id, engine.tools), find(id, engine.loopTools)]);
+        const { name, durations, defaultDuration, songs = false } = engine;
+        return [id, { name, durations, defaultDuration, songs, ready: Boolean(tools), loops: Boolean(engine.loopTools), looping: Boolean(loopTools) }];
+      })));
     },
-    async require(loop) {
-      const selected = await binaries();
-      if (!selected.planner || !selected.synth) {
-        throw new MusicError(409, 'engine_missing', 'Install the acestep.cpp engine in Crealika Desktop to generate music.');
-      }
-      if (loop && !selected.codec) throw new MusicError(409, 'engine_outdated', 'Update the acestep.cpp engine in Crealika Desktop to create a loop.');
-      return selected;
+    async require(id, loop) {
+      const { name, tools, loopTools } = ENGINES[id];
+      const selected = await find(id, tools);
+      if (!selected) throw new MusicError(409, 'engine_missing', 'Install the ' + name + ' engine in Crealika Desktop to use this model.');
+      if (!loop) return selected;
+      const codecs = await find(id, loopTools);
+      if (!codecs) throw new MusicError(409, 'engine_outdated', 'Update the ' + name + ' engine in Crealika Desktop to create a loop.');
+      return { ...selected, ...codecs };
     },
     run,
     terminate() {

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { createGeneration } from '../src/generation.js';
 import { gaplessMp3, makeLoop } from '../src/loop.js';
 import { createModels } from '../src/models.js';
 
@@ -137,7 +138,7 @@ test('Desktop session, private playback and account-scoped MP3 publication', { t
   assert.match(await (await request('/')).text(), /Generate music/);
   const state = await (await request('/api/state')).json();
   assert.equal(state.media, false);
-  assert.equal(state.models.length, 2);
+  assert.equal(state.models.length, 3);
   const list = async (query = '') => (await request('/api/tracks?' + query)).json();
   assert.equal((await list('q=PIANO+jazz')).total, 1);
   assert.equal((await list('model=ace-step-1.5-xl')).total, 0);
@@ -177,13 +178,14 @@ test('downloads resume partial files and reuse verified weights across models', 
     res.end(content.subarray(start));
   });
   const files = Object.fromEntries(['encoder', 'planner', 'vae', 'standard', 'xl'].map((key) => [
-    key, { name: key + '.gguf', url: base + '/model', size: content.length, sha256: createHash('sha256').update(content).digest('hex') },
+    key, { dir: 'engine', name: key + '.gguf', url: base + '/model', size: content.length, sha256: createHash('sha256').update(content).digest('hex') },
   ]));
   const options = {
-    catalog: { files, models: [{ id: 'standard', dit: 'standard' }, { id: 'xl', dit: 'xl' }] },
+    catalog: { files, models: ['standard', 'xl'].map((id) => ({ id, files: { encoder: 'encoder', planner: 'planner', vae: 'vae', synth: id } })) },
     dir: tmp, verificationFile: path.join(tmp, 'verified.json'),
   };
-  await fs.writeFile(path.join(tmp, 'encoder.gguf.part'), content.subarray(0, 3));
+  await fs.mkdir(path.join(tmp, 'engine'));
+  await fs.writeFile(path.join(tmp, 'engine', 'encoder.gguf.part'), content.subarray(0, 3));
   const db = await createModels(options);
   async function download(id) {
     db.download(id);
@@ -200,8 +202,38 @@ test('downloads resume partial files and reuse verified weights across models', 
   assert.deepEqual(ranges, [3, 0, 0, 0, 0]);
   const restarted = await createModels(options);
   assert.equal(await restarted.ready(restarted.model('xl')), true);
-  await fs.writeFile(path.join(tmp, 'encoder.gguf'), Buffer.alloc(content.length));
+  await fs.writeFile(path.join(tmp, 'engine', 'encoder.gguf'), Buffer.alloc(content.length));
   assert.equal(await restarted.ready(restarted.model('xl')), false);
+});
+
+test('YuE2 makes a song from lyrics in one run and saves its real length', async () => {
+  const model = { id: 'yue2-3b', name: 'YuE2 3B', engine: 'yue2' };
+  const saved = [];
+  let args;
+  let request;
+  const generation = createGeneration({
+    models: { model: (id) => (id === model.id ? model : undefined), ready: async () => true, paths: () => ({ model: '/m.gguf', vae: '/v.gguf' }) },
+    engines: {
+      require: async () => ({ synth: 'yue-synth' }),
+      async run(file, list) {
+        args = list;
+        request = JSON.parse(await fs.readFile(list[list.indexOf('--request') + 1], 'utf8'));
+        // 10 seconds at 192 kbit/s.
+        await fs.writeFile(list[list.indexOf('--out') + 1], Buffer.alloc(240000));
+      },
+    },
+    tracks: { save: async (track) => saved.push(track) },
+  });
+  const body = { caption: 'pop', lyrics: '[verse]\nHello', model: model.id, duration: 60, seed: 7 };
+  assert.throws(() => generation.start({ ...body, lyrics: '' }), /needs lyrics/);
+  assert.throws(() => generation.start({ ...body, loop: true }), /loop/);
+  assert.throws(() => generation.start({ ...body, duration: 15 }), /duration/);
+  generation.start(body);
+  while (generation.running()) await delay(5);
+  assert.equal(generation.current().error, undefined);
+  assert.deepEqual(args.slice(0, 4), ['--model', '/m.gguf', '--vae', '/v.gguf']);
+  assert.deepEqual([request.style, request.lyrics, request.duration, request.lm_seed], ['pop', '[verse]\nHello', 60, 7]);
+  assert.equal(saved[0].duration, 10);
 });
 
 test('a loop has the chosen length and its end leads into its start', () => {

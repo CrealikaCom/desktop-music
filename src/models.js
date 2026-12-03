@@ -8,10 +8,10 @@ import { MusicError, stat, writeJson } from './storage.js';
 
 export async function createModels({ catalog, dir, verificationFile }) {
   const byId = new Map(catalog.models.map((model) => [model.id, model]));
-  const filesFor = (model) => ['encoder', 'planner', 'vae', model.dit].map((key) => catalog.files[key]);
+  const filesFor = (model) => Object.values(model.files).map((key) => catalog.files[key]);
   for (const file of Object.values(catalog.files)) {
     const url = new URL(file.url);
-    if (!/^[\w.-]+\.gguf$/.test(file.name) || !Number.isSafeInteger(file.size) || file.size <= 0
+    if (!/^[\w-]+$/.test(file.dir) || !/^[\w.-]+\.gguf$/.test(file.name) || !Number.isSafeInteger(file.size) || file.size <= 0
         || !/^[a-f0-9]{64}$/.test(file.sha256)
         || (url.protocol !== 'https:' && !(url.protocol === 'http:' && url.hostname === '127.0.0.1'))) {
       throw new Error('Invalid model file in catalog.');
@@ -22,7 +22,7 @@ export async function createModels({ catalog, dir, verificationFile }) {
 
   const previous = await fs.readFile(verificationFile, 'utf8').then(JSON.parse).catch(() => null);
   const verified = Object.assign(Object.create(null), previous);
-  const target = (file) => path.join(dir, file.name);
+  const target = (file) => path.join(dir, file.dir, file.name);
   let job = null;
   let failure = null;
 
@@ -114,11 +114,11 @@ export async function createModels({ catalog, dir, verificationFile }) {
 
   async function run(active, model) {
     try {
-      await fs.mkdir(dir, { recursive: true });
       const missing = [];
       let required = 0;
       for (const file of filesFor(model)) {
         active.controller.signal.throwIfAborted();
+        await fs.mkdir(path.dirname(target(file)), { recursive: true });
         if (await isReady(file)) continue;
         missing.push(file);
         const partial = (await stat(target(file) + '.part'))?.size ?? 0;
@@ -146,11 +146,12 @@ export async function createModels({ catalog, dir, verificationFile }) {
     async status() {
       const ready = new Map(await Promise.all(Object.values(catalog.files).map(async (file) => [file.name, await isReady(file)])));
       return {
-        dir, source: catalog.source, license: catalog.license,
-        models: catalog.models.map(({ id, name, description, dit }) => {
-          const files = filesFor({ dit });
+        dir,
+        models: catalog.models.map((model) => {
+          const files = filesFor(model);
+          const { id, name, description, engine, sources, license } = model;
           return {
-            id, name, description,
+            id, name, description, engine, sources, license,
             size: files.reduce((size, file) => size + file.size, 0),
             missingBytes: files.reduce((size, file) => size + (ready.get(file.name) ? 0 : file.size), 0),
             ready: files.every((file) => ready.get(file.name)),
@@ -174,8 +175,9 @@ export async function createModels({ catalog, dir, verificationFile }) {
       active.controller.abort();
       await active.done;
     },
-    engineFiles(model) {
-      return { lm_model: catalog.files.planner.name, synth_model: catalog.files[model.dit].name };
+    // The files of a model by what the engine uses them for.
+    paths(model) {
+      return Object.fromEntries(Object.entries(model.files).map(([role, key]) => [role, target(catalog.files[key])]));
     },
   };
 }

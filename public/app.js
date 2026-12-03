@@ -89,18 +89,35 @@ const header = mountAppHeader({
   },
 });
 
+// Durations, lyrics and loops depend on the engine of the selected model.
+function renderEngineOptions(id) {
+  if ($('duration').dataset.engine === id) return;
+  $('duration').dataset.engine = id;
+  const { durations, defaultDuration, songs, loops } = state.engines[id];
+  $('duration').replaceChildren(...durations.map((duration) => node('option', {
+    value: duration, textContent: songs ? duration / 60 + ' min' : duration + ' sec', selected: duration === defaultDuration,
+  })));
+  $('duration-label').textContent = songs ? 'Maximum duration' : 'Duration';
+  $('lyrics').required = songs;
+  $('lyrics').placeholder = songs ? '[verse]\n…\n\n[chorus]\n…' : 'Leave blank for an instrumental track';
+  $('lyrics-optional').hidden = songs;
+  $('loop-setting').hidden = !loops;
+}
+
 function renderComposer() {
   if (!state) return;
   const model = state.models.find(({ id }) => id === $('model').value);
+  const engine = state.engines[model.engine];
+  renderEngineOptions(model.engine);
   const phase = state.generation?.phase;
   const busy = running.has(phase);
-  const engineMissing = !state.engine.ready;
-  $('generate').disabled = action || busy || !model?.ready || engineMissing || ($('loop').checked && !state.engine.looping);
+  const engineMissing = !engine.ready;
+  $('generate').disabled = action || busy || !model.ready || engineMissing || (engine.loops && $('loop').checked && !engine.looping);
   $('cancel').hidden = !busy;
   $('cancel').disabled = action;
-  $('model-notice').hidden = Boolean(model?.ready && !engineMissing);
-  $('model-notice-text').textContent = engineMissing ? 'Install the acestep.cpp engine in Crealika Desktop to generate tracks.' : 'Download this model to use it offline.';
-  $('loop-hint').hidden = engineMissing || state.engine.looping;
+  $('model-notice').hidden = model.ready && !engineMissing;
+  $('model-notice-text').textContent = engineMissing ? 'Install the ' + engine.name + ' engine in Crealika Desktop to use this model.' : 'Download this model to use it offline.';
+  $('loop-hint').hidden = engineMissing || engine.looping;
   $('generation-progress').hidden = !busy;
   message('job-status', phaseLabels[phase]);
   message('job-error', state.generation?.error);
@@ -118,7 +135,7 @@ $('form').onsubmit = async (event) => {
     const seed = $('seed').value;
     state.generation = await api('/api/generate', 'POST', {
       caption: $('caption').value, lyrics: $('lyrics').value, model: $('model').value,
-      duration: Number($('duration').value), loop: $('loop').checked, seed: seed ? Number(seed) : null,
+      duration: Number($('duration').value), loop: $('loop').checked && !$('loop-setting').hidden, seed: seed ? Number(seed) : null,
     });
   } catch (error) {
     message('form-error', error.message);
@@ -256,9 +273,14 @@ function modelCard(model) {
   const progress = node('progress', { hidden: true });
   progress.setAttribute('aria-label', model.name + ' download');
   const button = node('button', { type: 'button', className: 'cr-button' });
-  const source = node('a', { href: state.source, target: '_blank', rel: 'noreferrer' }, 'Model source (' + state.license + ')');
+  const link = ({ name, url }) => node('a', { href: url, target: '_blank', rel: 'noreferrer' }, name);
+  const { license } = model;
+  const terms = node('div', { className: 'model-license' },
+    node('p', {}, 'License: ', license.url ? link(license) : license.name),
+    ...(license.terms ? [node('p', { className: 'muted' }, license.terms)] : []),
+    node('p', { className: 'model-sources' }, 'Source:', ...model.sources.map(link)));
   const card = node('article', { className: 'model-card' }, node('h2', {}, model.name), node('p', {}, model.description),
-    status, progress, node('div', { className: 'track-actions' }, button), source);
+    terms, status, progress, node('div', { className: 'track-actions' }, button));
   $('model-list').append(card);
   modelCards.set(model.id, { status, progress, button });
   button.onclick = async () => {
@@ -334,11 +356,11 @@ function refresh() {
     const accountChanged = !previous || next.user?.id !== previous.user?.id || next.media !== previous.media;
     if (accountChanged || next.user?.name !== previous?.user?.name) header.setAccount(next.user ? { name: next.user.name } : null);
     if (next.preferences.theme !== previous?.preferences.theme) applyTheme(next.preferences.theme);
-    if (!previous) $('duration').replaceChildren(...state.durations.map((duration) =>
-      node('option', { value: duration, selected: duration === 30 }, duration + ' sec')));
     $('output-dir').textContent = state.outputDir;
     $('models-dir').textContent = state.dir;
-    $('engine-notice').hidden = state.engine.ready;
+    const missing = Object.values(state.engines).filter((engine) => !engine.ready).map((engine) => engine.name);
+    message('engine-notice-text', missing.length ? 'Not installed: ' + missing.join(', ') : '');
+    $('engine-notice').hidden = !missing.length;
     renderOptions();
     renderComposer();
     renderModels();

@@ -28,7 +28,7 @@
           <textarea id="caption" class="cr-input" rows="4" maxlength="1000" required placeholder="A dusty jazz piano, warm bass and brushed drums…"></textarea>
         </div>
         <div class="cr-field">
-          <label for="lyrics">Lyrics <span class="muted">· optional</span></label>
+          <label for="lyrics">Lyrics <span id="lyrics-optional" class="muted">· optional</span></label>
           <textarea id="lyrics" class="cr-input" rows="3" maxlength="5000" placeholder="Leave blank for an instrumental track"></textarea>
         </div>
         <div class="cr-field">
@@ -41,15 +41,15 @@
         </div>
         <div class="fields">
           <div class="cr-field">
-            <label for="duration">Duration</label>
-            <select id="duration" class="cr-input"><option selected value="30">30 sec</option></select>
+            <label id="duration-label" for="duration">Duration</label>
+            <select id="duration" class="cr-input"></select>
           </div>
           <div class="cr-field">
             <label for="seed">Seed <span class="muted">· optional</span></label>
             <input class="cr-input" type="number" id="seed" min="0" max="2147483647" step="1" placeholder="Random">
           </div>
         </div>
-        <div class="loop-setting">
+        <div id="loop-setting" class="loop-setting">
           <label class="check"><input id="loop" type="checkbox"> Create a loop</label>
           <p id="loop-hint" class="muted" hidden>Update the acestep.cpp engine in Crealika Desktop to create loops.</p>
         </div>
@@ -95,7 +95,7 @@
         <p id="models-dir" class="muted"></p>
       </div>
       <div id="engine-notice" class="notice" hidden>
-        <div><strong>The acestep.cpp engine is not installed</strong><p>Install it in Crealika Desktop, in the list of engines.</p></div>
+        <div><strong id="engine-notice-text"></strong><p>Install from the list of engines in Crealika Desktop.</p></div>
       </div>
       <div id="model-list" class="model-list"></div>
     </section>
