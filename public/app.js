@@ -24,22 +24,45 @@ function message(id, value = '') {
   element.hidden = !value;
 }
 
-const showSpectrum = createSpectrum($('spectrum'));
+// Line icons, 24×24. Download and save match the Crealika image editor.
+const ICONS = {
+  play: 'M8 5v14l11-7z',
+  pause: 'M6.5 5h3v14h-3zM14.5 5h3v14h-3z',
+  mute: 'M4 9.5v5h3.5L12 18V6L7.5 9.5zM15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10',
+  unmute: 'M4 9.5v5h3.5L12 18V6L7.5 9.5zM15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10M4 4l16 16',
+  download: 'M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14',
+  save: 'M12 15V4M7.5 8.5 12 4l4.5 4.5M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5',
+  saved: 'm5 12.5 4.5 4.5L19 7.5',
+};
+function setIcon(button, name, label) {
+  if (button.title === label) return;
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + ICONS[name] + '"/></svg>';
+}
+function iconButton(name, label, props, tag = 'button') {
+  const button = node(tag, { className: 'icon-button', ...props });
+  if (tag === 'button') button.type = 'button';
+  setIcon(button, name, label);
+  return button;
+}
+
+const audio = $('audio');
+const spectrum = createSpectrum($('spectrum'), audio);
 const tabs = ['generate', 'history', 'models'];
 const running = new Set(['starting', 'planning', 'synthesizing', 'looping', 'saving']);
 const phaseLabels = {
   starting: 'Preparing the model', planning: 'Planning the track', synthesizing: 'Synthesizing audio',
-  looping: 'Joining the loop', saving: 'Saving MP3', done: 'MP3 ready', cancelled: 'Generation cancelled',
+  looping: 'Joining the loop', saving: 'Saving MP3', done: 'Ready', cancelled: 'Generation cancelled',
   failed: 'Generation failed',
 };
 const bytes = (value) => (value / 1e9).toFixed(2) + ' GB';
 let tab = 'generate';
 let state = null;
-let activePlayer = null;
+let track = null; // in the player
 let currentPage = 1;
 let historyRequest = 0;
-let latestRequest = 0;
-let latestTrack = null;
+let trackRequest = 0;
 let refreshTimer;
 let refreshing = null;
 let refreshAgain = false;
@@ -91,11 +114,11 @@ const header = mountAppHeader({
   },
 });
 
-// Durations, lyrics and loops depend on the engine of the selected model.
+// Durations and lyrics depend on the engine of the selected model.
 function renderEngineOptions(id) {
   if ($('duration').dataset.engine === id) return;
   $('duration').dataset.engine = id;
-  const { durations, defaultDuration, songs, loops } = state.engines[id];
+  const { durations, defaultDuration, songs } = state.engines[id];
   $('duration').replaceChildren(...durations.map((duration) => node('option', {
     value: duration, textContent: songs ? duration / 60 + ' min' : duration + ' sec', selected: duration === defaultDuration,
   })));
@@ -103,7 +126,6 @@ function renderEngineOptions(id) {
   $('lyrics').required = songs;
   $('lyrics').placeholder = songs ? '[verse]\n…\n\n[chorus]\n…' : 'Leave blank for an instrumental track';
   $('lyrics-optional').hidden = songs;
-  $('loop-setting').hidden = !loops;
 }
 
 function renderComposer() {
@@ -114,18 +136,14 @@ function renderComposer() {
   const phase = state.generation?.phase;
   const busy = running.has(phase);
   const engineMissing = !engine.ready;
-  $('generate').disabled = action || busy || !model.ready || engineMissing || (engine.loops && $('loop').checked && !engine.looping);
+  $('generate').disabled = action || busy || !model.ready || engineMissing || ($('loop').checked && !engine.looping);
   $('cancel').hidden = !busy;
   $('cancel').disabled = action;
   $('model-notice').hidden = model.ready && !engineMissing;
   $('model-notice-text').textContent = engineMissing ? 'Install the ' + engine.name + ' engine in Crealika Desktop to use this model.' : 'Download this model to use it offline.';
   $('loop-hint').hidden = engineMissing || engine.looping;
-  $('generation-progress').hidden = !busy;
-  message('job-status', phaseLabels[phase]);
   message('job-error', state.generation?.error);
-  const playing = Boolean(activePlayer && !activePlayer.paused && $('latest').contains(activePlayer));
-  $('record').classList.toggle('is-active', playing);
-  if (playing) showSpectrum(activePlayer);
+  renderPlayer();
 }
 
 $('model').onchange = renderComposer;
@@ -139,7 +157,7 @@ $('form').onsubmit = async (event) => {
     const seed = $('seed').value;
     state.generation = await api('/api/generate', 'POST', {
       caption: $('caption').value, lyrics: $('lyrics').value, model: $('model').value,
-      duration: Number($('duration').value), loop: $('loop').checked && !$('loop-setting').hidden, seed: seed ? Number(seed) : null,
+      duration: Number($('duration').value), loop: $('loop').checked, seed: seed ? Number(seed) : null,
     });
   } catch (error) {
     message('form-error', error.message);
@@ -164,77 +182,188 @@ $('cancel').onclick = async () => {
   }
 };
 
-function trackCard(track, preload = 'none') {
-  const url = '/api/tracks/' + track.id + '/audio';
-  const detail = [
-    track.modelName, track.duration + ' sec', track.bpm && track.bpm + ' BPM', track.key, track.loop && 'Loop',
-  ].filter(Boolean).join(' · ');
-  const audio = node('audio', { src: url, controls: true, loop: track.loop, preload });
-  audio.setAttribute('aria-label', 'Play ' + track.caption);
-  audio.onplay = () => {
-    if (activePlayer !== audio) activePlayer?.pause();
-    activePlayer = audio;
-    renderComposer();
-  };
-  audio.onpause = audio.onended = renderComposer;
-  const publish = node('button', { type: 'button', className: 'cr-button' });
-  const publicationStatus = node('span', { className: 'muted track-status' });
-  publicationStatus.setAttribute('role', 'status');
-  function status(saved, available) {
-    publish.dataset.saved = String(saved);
-    publish.disabled = saved || !available || publish.dataset.uploading === 'true';
-    publish.textContent = saved ? 'Saved to Media Library' : 'Save to Media Library';
-    publicationStatus.textContent = available ? '' : state?.user
-      ? 'Allow Media Library access in Crealika Desktop.'
-      : 'Sign in from Crealika Desktop to save online.';
-  }
-  publish.dataset.track = track.id;
-  publish.updatePublication = status;
-  status(track.published, state?.media);
-  publish.onclick = async () => {
-    publish.dataset.uploading = 'true';
-    publish.disabled = true;
-    publish.textContent = 'Saving…';
-    try {
-      await api('/api/tracks/' + track.id + '/media', 'POST');
-      document.querySelectorAll('button[data-track="' + track.id + '"]').forEach((button) => {
-        button.updatePublication(true, state?.media);
-      });
-      if (latestTrack?.id === track.id) latestTrack.published = true;
-      showToast('Saved to the Media Library.');
-    } catch (error) {
-      status(false, state?.media);
-      publicationStatus.textContent = error.message;
-    } finally {
-      delete publish.dataset.uploading;
-      publish.disabled = publish.dataset.saved === 'true' || !state?.media;
-    }
-  };
-  const info = node('details', {}, node('summary', {}, 'Track details'),
-    node('p', { className: 'track-description' },
-      [new Date(track.createdAt).toLocaleString(), 'Seed ' + track.seed, track.lyrics].filter(Boolean).join('\n')),
-  );
-  const download = node('a', { className: 'cr-button', href: url, download: track.id + '.mp3' }, 'Download MP3');
-  return node('article', { className: 'track' }, node('h3', {}, track.caption), node('p', { className: 'muted' }, detail),
-    audio, node('div', { className: 'track-actions' }, download, publish), publicationStatus, info);
+const formatTime = (seconds) => [seconds / 60, seconds % 60].map((part) => String(Math.floor(part)).padStart(2, '0')).join(':');
+
+function setSlider(input, value) {
+  input.value = value;
+  input.style.setProperty('--cr-slider-fill', 100 * value / input.max + '%');
 }
 
-async function loadLatest() {
-  const request = ++latestRequest;
-  try {
-    const { tracks } = await api('/api/tracks?limit=1');
-    if (request !== latestRequest) return;
-    const next = tracks[0] ?? null;
-    if (next?.id !== latestTrack?.id) {
-      if ($('latest').contains(activePlayer)) activePlayer.pause();
-      $('latest').replaceChildren(next ? trackCard(next, 'metadata') : node('p', { className: 'muted' }, 'Your latest track will appear here.'));
-    } else if (next) {
-      $('latest').querySelector('button[data-track]').updatePublication(next.published, state?.media);
-    }
-    latestTrack = next;
-  } catch (error) {
-    if (request === latestRequest) showToast(error.message);
+function renderPosition() {
+  if (!track) return;
+  const duration = audio.duration || track.duration;
+  $('seek').max = duration;
+  setSlider($('seek'), audio.currentTime);
+  const time = formatTime(audio.currentTime) + ' / ' + formatTime(Math.round(duration));
+  $('time').textContent = time;
+  for (const cell of document.querySelectorAll('.track-time')) {
+    const active = cell.dataset.track === track.id && (!audio.paused || audio.currentTime > 0);
+    cell.textContent = active ? time : cell.dataset.duration;
+    cell.classList.toggle('is-active', active);
+    cell.style.setProperty('--progress', 100 * audio.currentTime / duration + '%');
   }
+}
+
+function renderPlayer() {
+  const playing = !audio.paused;
+  const phase = state?.generation?.phase;
+  const busy = running.has(phase);
+  message('job-status', busy ? phaseLabels[phase] : playing ? 'Playing' : audio.currentTime ? 'Paused' : phaseLabels[phase] ?? (track ? 'Ready' : ''));
+  $('job-status').classList.toggle('is-live', busy || playing);
+  $('player').classList.toggle('is-playing', playing);
+  for (const id of ['play', 'position', 'volume', 'mute']) $(id).hidden = !track;
+  for (const button of document.querySelectorAll('.play')) {
+    const active = playing && button.dataset.track === track.id;
+    setIcon(button, active ? 'pause' : 'play', active ? 'Pause' : 'Play');
+  }
+  renderPosition();
+}
+
+function togglePlay(next) {
+  showTrack(next);
+  if (!audio.paused) return audio.pause();
+  audio.play().catch((error) => {
+    if (error.name !== 'AbortError') showToast(error.message);
+  });
+}
+
+$('play').onclick = () => togglePlay(track);
+$('seek').oninput = () => { audio.currentTime = $('seek').value; };
+let volume;
+let loudness = 1; // for unmuting
+function setVolume(value) {
+  volume = value;
+  spectrum.setVolume(value);
+  setSlider($('volume'), value);
+  setIcon($('mute'), value ? 'mute' : 'unmute', value ? 'Mute' : 'Unmute');
+}
+$('volume').oninput = () => setVolume(Number($('volume').value));
+$('volume').onchange = () => { loudness = volume || loudness; };
+$('mute').onclick = () => setVolume(volume ? 0 : loudness);
+audio.ontimeupdate = audio.onloadedmetadata = renderPosition;
+audio.onplay = () => { spectrum.start(); renderPlayer(); };
+audio.onpause = audio.onseeked = renderPlayer;
+audio.onended = () => { audio.currentTime = 0; renderPlayer(); };
+setVolume(loudness);
+
+const TONES = {
+  red: '#e88a80', orange: '#f0ac6c', yellow: '#e8d57c', green: '#b5d68f', cyan: '#7fd5d2', blue: '#8ab0f2', violet: '#bd9df0',
+};
+const SHADES = { ...TONES, green: '#93d3ae' }; // of the background and the record
+let toneTimer;
+function setTone(name) {
+  const names = Object.keys(TONES);
+  const { style, dataset, classList } = $('player');
+  const apply = (tone) => {
+    dataset.tone = tone;
+    style.setProperty('--tone', TONES[tone]);
+    style.setProperty('--shade', SHADES[tone]);
+  };
+  clearInterval(toneTimer);
+  classList.toggle('is-cycling', name === 'cycle');
+  if (name === 'cycle') {
+    const step = () => apply(names[(names.indexOf(dataset.tone) + 1) % names.length]);
+    step();
+    toneTimer = setInterval(step, 6000); // as long as the transition in style.css
+  } else {
+    apply(name);
+  }
+  for (const button of $('tones').children) button.setAttribute('aria-pressed', String(button.dataset.tone === name));
+}
+for (const name of [...Object.keys(TONES), 'cycle']) {
+  const label = name === 'cycle' ? 'Change colours smoothly' : name[0].toUpperCase() + name.slice(1);
+  const button = node('button', { type: 'button', title: label, onclick: () => {
+    setTone(name);
+    api('/api/player', 'PUT', { tone: name }).catch((error) => showToast(error.message));
+  } });
+  button.setAttribute('aria-label', label);
+  button.dataset.tone = name;
+  button.style.color = TONES[name] ?? '';
+  $('tones').append(button);
+}
+
+function renderSave(button, published, saving = false) {
+  setIcon(button, published ? 'saved' : 'save', published ? 'Saved to Media Library' : saving ? 'Saving to Media Library…'
+    : state.media ? 'Save to Media Library' : 'Allow Media Library access in Crealika Desktop to save online');
+  button.disabled = published || saving || !state.media;
+}
+
+// Download and, for a signed-in user, save to the Media Library.
+function trackActions(item) {
+  const download = iconButton('download', 'Download MP3', { href: '/api/tracks/' + item.id + '/audio', download: item.id + '.mp3' }, 'a');
+  if (!state?.user) return [download];
+  const save = node('button', { type: 'button', className: 'icon-button save' });
+  save.dataset.track = item.id;
+  renderSave(save, item.published);
+  save.onclick = async () => {
+    const render = (...status) => document.querySelectorAll('.save[data-track="' + item.id + '"]').forEach((button) => renderSave(button, ...status));
+    render(false, true);
+    try {
+      await api('/api/tracks/' + item.id + '/media', 'POST');
+      item.published = true;
+      showToast('Saved to the Media Library.');
+    } catch (error) {
+      showToast(error.message);
+    }
+    render(item.published);
+  };
+  return [download, save];
+}
+
+function showTrack(next) {
+  if (next.id !== track?.id) {
+    audio.src = '/api/tracks/' + next.id + '/audio';
+    audio.loop = next.loop;
+  }
+  track = next;
+  $('play').dataset.track = next.id;
+  const detail = [next.modelName, formatTime(next.duration), next.bpm && next.bpm + ' BPM', next.key, next.loop && 'Loop'];
+  $('latest').replaceChildren(
+    node('div', { className: 'track-heading' }, node('h3', { title: next.caption }, next.caption), ...trackActions(next)),
+    node('p', { className: 'muted' }, detail.filter(Boolean).join(' · ')),
+    node('p', { className: 'muted' }, new Date(next.createdAt).toLocaleString() + ' · Seed ' + next.seed),
+  );
+  renderPlayer();
+}
+
+async function loadTrack(id) {
+  const request = ++trackRequest;
+  try {
+    const next = id ? await api('/api/tracks/' + id) : (await api('/api/tracks?limit=1')).tracks[0];
+    if (next && request === trackRequest) showTrack(next);
+  } catch (error) {
+    if (request === trackRequest) showToast(error.message);
+  }
+}
+
+// Shows the track on the Generate tab with its settings in the form, ready for another take.
+function openTrack(item) {
+  showTrack(item);
+  $('caption').value = item.caption;
+  $('lyrics').value = item.lyrics;
+  $('seed').value = '';
+  if (state.models.some(({ id }) => id === item.model)) $('model').value = item.model;
+  $('loop').checked = item.loop;
+  renderComposer();
+  // A song can be shorter than the duration it was made with.
+  const durations = [...$('duration').options].map(({ value }) => Number(value));
+  $('duration').value = durations.find((value) => value >= (item.maxDuration ?? item.duration)) ?? durations.at(-1);
+  message('form-error');
+  selectTab('generate', true);
+}
+
+function historyItem(item) {
+  const play = node('button', { type: 'button', className: 'icon-button play', onclick: () => togglePlay(item) });
+  play.dataset.track = item.id;
+  const time = node('span', { className: 'track-time' });
+  time.dataset.track = item.id;
+  time.dataset.duration = time.textContent = formatTime(item.duration);
+  // The model has its own column in a wide window and goes under the title in a narrow one.
+  const model = () => node('span', { className: 'track-model' }, item.modelName);
+  return node('article', { className: 'track' }, play, time, model(),
+    node('button', { type: 'button', className: 'track-open', title: item.caption, onclick: () => openTrack(item) },
+      node('span', { className: 'track-title' }, item.caption), model()),
+    ...trackActions(item));
 }
 
 async function loadHistory() {
@@ -248,10 +377,10 @@ async function loadHistory() {
       currentPage = lastPage;
       return loadHistory();
     }
-    if ($('history-list').contains(activePlayer)) activePlayer.pause();
     $('history-list').replaceChildren(...(result.tracks.length
-      ? result.tracks.map((track) => trackCard(track))
+      ? result.tracks.map(historyItem)
       : [node('p', { className: 'muted' }, search.get('q') || search.get('model') ? 'No matching tracks.' : 'No tracks yet.')]));
+    renderPlayer();
     $('history-pages').hidden = lastPage === 1;
     $('page-number').textContent = 'Page ' + currentPage + ' of ' + lastPage;
     $('previous').disabled = currentPage <= 1;
@@ -360,6 +489,7 @@ function refresh() {
     const accountChanged = !previous || next.user?.id !== previous.user?.id || next.media !== previous.media;
     if (accountChanged || next.user?.name !== previous?.user?.name) header.setAccount(next.user ? { name: next.user.name } : null);
     if (next.preferences.theme !== previous?.preferences.theme) applyTheme(next.preferences.theme);
+    if (!previous) setTone(next.tone);
     $('output-dir').textContent = state.outputDir;
     $('models-dir').textContent = state.dir;
     const missing = Object.values(state.engines).filter((engine) => !engine.ready).map((engine) => engine.name);
@@ -369,8 +499,10 @@ function refresh() {
     renderComposer();
     renderModels();
     message('connection-error');
-    if (accountChanged || (next.generation?.trackId && next.generation.trackId !== latestTrack?.id)) {
-      void loadLatest();
+    const made = next.generation?.trackId;
+    const newTrack = made !== previous?.generation?.trackId && made;
+    if (accountChanged || newTrack) {
+      void loadTrack(newTrack || track?.id);
       if (tab === 'history') void loadHistory();
     }
   }).catch((error) => {

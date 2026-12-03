@@ -49,24 +49,33 @@
             <input class="cr-input" type="number" id="seed" min="0" max="2147483647" step="1" placeholder="Random">
           </div>
         </div>
-        <div id="loop-setting" class="loop-setting">
+        <div class="loop-setting">
           <label class="check"><input id="loop" type="checkbox"> Create a loop</label>
-          <p id="loop-hint" class="muted" hidden>Update the acestep.cpp engine in Crealika Desktop to create loops.</p>
+          <p id="loop-hint" class="muted" hidden>Install or update the acestep.cpp engine in Crealika Desktop to create loops.</p>
         </div>
         <div class="actions">
-          <button id="generate" class="cr-button cr-button-primary" type="submit" disabled>Generate MP3</button>
+          <button id="generate" class="cr-button cr-button-primary" type="submit" disabled>Generate</button>
           <button id="cancel" class="cr-button" type="button" hidden>Cancel</button>
         </div>
         <p id="form-error" class="error" role="alert" hidden></p>
       </form>
 
       <div class="panel playback">
-        <div class="playback-heading">
-          <h2>Playback</h2>
-          <span id="job-status" class="muted" role="status" hidden></span>
+        <h2>Playback</h2>
+        <div id="player" class="player" role="group" aria-label="Player">
+          <div class="record" aria-hidden="true"></div>
+          <canvas id="spectrum" aria-hidden="true"></canvas>
+          <button id="play" class="icon-button play" type="button" hidden></button>
+          <span id="job-status" class="player-status" role="status" hidden></span>
+          <input id="volume" class="cr-slider-input" type="range" min="0" max="1" step="0.01" aria-label="Volume" title="Volume" hidden>
+          <button id="mute" class="icon-button" type="button" hidden></button>
+          <div id="tones" role="group" aria-label="Player colour"></div>
+          <div id="position" class="player-position" hidden>
+            <span id="time"></span>
+            <input id="seek" class="cr-slider-input" type="range" min="0" step="0.1" aria-label="Position">
+          </div>
+          <audio id="audio" preload="metadata"></audio>
         </div>
-        <div id="record" class="record-art" aria-hidden="true"><div class="record"></div><canvas id="spectrum"></canvas></div>
-        <progress id="generation-progress" aria-label="Generation progress" hidden></progress>
         <p id="job-error" class="error" role="alert" hidden></p>
         <div id="latest"><p class="muted">Your latest track will appear here.</p></div>
       </div>

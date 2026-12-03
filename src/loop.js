@@ -4,9 +4,9 @@ const MP3_FRAME = 1152;
 // Samples mp3-codec puts before the audio, not counting the 529 of the decoder.
 const ENCODER_DELAY = 528;
 
-// The samples of a 16-bit PCM WAV file, as ace-synth writes it, with the offset of its audio data.
+// The samples of a 16-bit PCM WAV file, as the engines write it, with the offset of its audio data.
 function pcmOf(wav) {
-  if (wav.toString('latin1', 0, 4) !== 'RIFF' || wav.toString('latin1', 8, 12) !== 'WAVE') throw new Error('ACE-Step returned no WAV file.');
+  if (wav.toString('latin1', 0, 4) !== 'RIFF' || wav.toString('latin1', 8, 12) !== 'WAVE') throw new Error('The engine returned no WAV file.');
   let format = null;
   for (let at = 12; at + 8 <= wav.length;) {
     const id = wav.toString('latin1', at, at + 4);
@@ -24,16 +24,41 @@ function pcmOf(wav) {
     }
     at = body + size + (size % 2);
   }
-  throw new Error('ACE-Step returned an empty WAV file.');
+  throw new Error('The engine returned an empty WAV file.');
+}
+
+// Where a song repeats in time: a whole number of bars, without a quiet start and the ending that
+// fades out. The score is in ABC notation and names the meter and the tempo.
+export function songLoop(wav, score, longest) {
+  const { channels, rate, data } = pcmOf(wav);
+  const size = rate * channels * 2;
+  const levels = []; // one per second
+  for (let at = 0; at + size <= data.length; at += size) {
+    let sum = 0;
+    for (let i = at; i < at + size; i += 2) sum += data.readInt16LE(i) ** 2;
+    levels.push(Math.sqrt(sum / (size / 2)));
+  }
+  const mean = levels.reduce((sum, level) => sum + level, 0) / levels.length;
+  const loud = (level) => level > mean * 0.3;
+  // The first and the last loud second can be partly silent: the loop lies between them.
+  const start = levels.findIndex(loud) + 1;
+  const end = levels.findLastIndex(loud);
+  const room = Math.min(longest, end - start - FADE);
+  const [, beats, unit] = /^M:(\d+)\/(\d+)/m.exec(score) ?? [null, 4, 4];
+  const tempo = /^Q:(\d+)\/(\d+)=(\d+)/m.exec(score);
+  const bar = tempo ? (beats / unit) / (tempo[1] / tempo[2]) * 60 / tempo[3] : room;
+  const duration = Math.floor(room / bar) * bar;
+  if (!(duration > 0)) throw new Error('The generated song is too short for a loop.');
+  return { start, duration };
 }
 
 // Cuts `duration` seconds out of a longer track so that they repeat without a seam: the audio right
 // after the cut fades into the start, so the last sample leads into the first. MP3 needs some audio
 // around the loop: it is taken from the loop itself and cut off again by the tag of gaplessMp3.
-export function makeLoop(wav, duration) {
+export function makeLoop(wav, duration, from = START) {
   const { channels, rate, data } = pcmOf(wav);
   const frame = channels * 2;
-  const start = START * rate;
+  const start = Math.round(from * rate);
   const length = Math.round(duration * rate);
   const fade = Math.round(FADE * rate);
   if (data.length < (start + length + fade) * frame) throw new Error('The generated track is too short for this loop.');

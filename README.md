@@ -2,7 +2,8 @@
 
 Generate music on your computer with ACE-Step and YuE2. Enter a style and lyrics (optional with
 ACE-Step), choose a model and an approximate duration, then play or download the resulting MP3. The History tab
-keeps playable tracks and their settings on the device, with search and a model filter.
+keeps the tracks on the device, with search and a model filter. Click the title of a track to put its
+settings back in the form for another take.
 
 Local generation works as a guest. Sign in to Crealika ID from the Crealika Desktop launcher
 to save MP3s to your personal Crealika Media Library. Uploads happen when you choose
@@ -17,8 +18,9 @@ from its card in the launcher. The launcher also installs the engines, the
 [yue2.cpp](https://github.com/ServeurpersoCom/yue2.cpp) command-line tools, for Windows x64 and Linux x64
 (CPU or Vulkan).
 
-**Create a loop** synthesizes extra audio, crossfades the join and encodes the result as MP3 with the
-engine's own `mp3-codec`. It works with the ACE-Step models.
+**Create a loop** makes a track that repeats without a seam. ACE-Step synthesizes extra audio for the chosen
+length; a YuE2 song is cut to whole bars without its quiet start and ending. The join is crossfaded and encoded
+with the `mp3-codec` of acestep.cpp, so loops need that engine with either model.
 
 To install a checkout instead of the release, add it to `<home>/config/catalog.json` (the default
 home is `~/Crealika`) and restart the launcher:

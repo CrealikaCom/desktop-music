@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createGeneration } from '../src/generation.js';
-import { gaplessMp3, makeLoop } from '../src/loop.js';
+import { gaplessMp3, makeLoop, songLoop } from '../src/loop.js';
 import { createModels } from '../src/models.js';
 
 async function tempDir(t) {
@@ -139,9 +139,15 @@ test('Desktop session, private playback and account-scoped MP3 publication', { t
   const state = await (await request('/api/state')).json();
   assert.equal(state.media, false);
   assert.equal(state.models.length, 3);
+  assert.equal(state.tone, 'green');
+  const setTone = async (tone) => (await request('/api/player', { method: 'PUT', body: JSON.stringify({ tone }) })).status;
+  assert.equal(await setTone('plaid'), 400);
+  assert.equal(await setTone('cycle'), 200);
+  assert.equal((await (await request('/api/state')).json()).tone, 'cycle');
   const list = async (query = '') => (await request('/api/tracks?' + query)).json();
   assert.equal((await list('q=PIANO+jazz')).total, 1);
   assert.equal((await list('model=ace-step-1.5-xl')).total, 0);
+  assert.equal((await (await request('/api/tracks/' + id)).json()).published, false);
   const stream = '/api/tracks/' + id + '/audio';
   const part = await request(stream, { headers: { range: 'bytes=2-5' } });
   assert.equal(part.status, 206);
@@ -206,6 +212,23 @@ test('downloads resume partial files and reuse verified weights across models', 
   assert.equal(await restarted.ready(restarted.model('xl')), false);
 });
 
+// A stereo WAV file with 1000 samples a second; level(i) is the left channel, the right one is negated.
+function wavOf(seconds, level) {
+  const frames = seconds * 1000;
+  const wav = Buffer.alloc(44 + frames * 4);
+  wav.write('RIFF', 0); wav.write('WAVEfmt ', 8); wav.write('data', 36);
+  wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(2, 22);
+  wav.writeUInt32LE(1000, 24); wav.writeUInt16LE(16, 34); wav.writeUInt32LE(frames * 4, 40);
+  for (let i = 0; i < frames; i++) {
+    wav.writeInt16LE(level(i), 44 + i * 4);
+    wav.writeInt16LE(-level(i), 46 + i * 4);
+  }
+  return wav;
+}
+// Two silent seconds, 18 loud ones, four that fade out; a bar takes two seconds.
+const SONG = wavOf(24, (i) => (i < 2000 ? 0 : i < 20000 ? 8000 : 100));
+const SCORE = 'X:1\nM:4/4\nL:1/16\nQ:1/4=120\nK:C\n';
+
 test('YuE2 makes a song from lyrics in one run and saves its real length', async () => {
   const model = { id: 'yue2-3b', name: 'YuE2 3B', engine: 'yue2' };
   const saved = [];
@@ -214,40 +237,43 @@ test('YuE2 makes a song from lyrics in one run and saves its real length', async
   const generation = createGeneration({
     models: { model: (id) => (id === model.id ? model : undefined), ready: async () => true, paths: () => ({ model: '/m.gguf', vae: '/v.gguf' }) },
     engines: {
-      require: async () => ({ synth: 'yue-synth' }),
+      require: async () => ({ synth: 'yue-synth', codec: 'mp3-codec' }),
       async run(file, list) {
+        if (file === 'mp3-codec') return fs.writeFile(list[list.indexOf('-o') + 1], Buffer.from([0xff, 0xfb, 0xb4, 0x00]));
         args = list;
         request = JSON.parse(await fs.readFile(list[list.indexOf('--request') + 1], 'utf8'));
-        // 10 seconds at 192 kbit/s.
-        await fs.writeFile(list[list.indexOf('--out') + 1], Buffer.alloc(240000));
+        await fs.writeFile(list[list.indexOf('--request') + 1], JSON.stringify({ ...request, abc: SCORE }));
+        // The MP3 is 10 seconds at 192 kbit/s.
+        await fs.writeFile(list[list.indexOf('--out') + 1], request.output_format === 'wav16' ? SONG : Buffer.alloc(240000));
       },
     },
     tracks: { save: async (track) => saved.push(track) },
   });
   const body = { caption: 'pop', lyrics: '[verse]\nHello', model: model.id, duration: 60, seed: 7 };
   assert.throws(() => generation.start({ ...body, lyrics: '' }), /needs lyrics/);
-  assert.throws(() => generation.start({ ...body, loop: true }), /loop/);
   assert.throws(() => generation.start({ ...body, duration: 15 }), /duration/);
   generation.start(body);
   while (generation.running()) await delay(5);
   assert.equal(generation.current().error, undefined);
   assert.deepEqual(args.slice(0, 4), ['--model', '/m.gguf', '--vae', '/v.gguf']);
   assert.deepEqual([request.style, request.lyrics, request.duration, request.lm_seed], ['pop', '[verse]\nHello', 60, 7]);
-  assert.equal(saved[0].duration, 10);
+  assert.deepEqual([saved[0].duration, saved[0].maxDuration], [10, 60]);
+  generation.start({ ...body, loop: true });
+  while (generation.running()) await delay(5);
+  assert.equal(generation.current().error, undefined);
+  assert.deepEqual([saved[1].duration, saved[1].loop], [14, true]);
+});
+
+test('a song loop is a whole number of bars without the silence and the ending', () => {
+  assert.deepEqual(songLoop(SONG, SCORE, 60), { start: 3, duration: 14 });
+  assert.deepEqual(songLoop(SONG, SCORE, 9), { start: 3, duration: 8 });
+  assert.throws(() => songLoop(SONG, SCORE, 1), /too short/);
 });
 
 test('a loop has the chosen length and its end leads into its start', () => {
   const rate = 1000;
-  const frames = 24 * rate;
-  const wav = Buffer.alloc(44 + frames * 4);
-  wav.write('RIFF', 0); wav.write('WAVEfmt ', 8); wav.write('data', 36);
-  wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(2, 22);
-  wav.writeUInt32LE(rate, 24); wav.writeUInt16LE(16, 34); wav.writeUInt32LE(frames * 4, 40);
-  // Every sample holds its own position, the right channel negated.
-  for (let i = 0; i < frames; i++) {
-    wav.writeInt16LE(i, 44 + i * 4);
-    wav.writeInt16LE(-i, 46 + i * 4);
-  }
+  // Every sample holds its own position.
+  const wav = wavOf(24, (i) => i);
   const { wav: loop, length } = makeLoop(wav, 15);
   // One MP3 frame of the loop's end comes first, then the loop, then its start again.
   const left = (i) => loop.readInt16LE(44 + (1152 + i) * 4);

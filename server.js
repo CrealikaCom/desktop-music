@@ -11,7 +11,7 @@ import { createEngines } from './src/engine.js';
 import { createGeneration } from './src/generation.js';
 import { createPublishing, mediaUrl } from './src/media.js';
 import { createModels } from './src/models.js';
-import { createTracks, MusicError, stat, TRACK_ID } from './src/storage.js';
+import { createTracks, MusicError, stat, TRACK_ID, writeJson } from './src/storage.js';
 
 const cfg = readEnv();
 const local = (file) => new URL(file, import.meta.url);
@@ -25,6 +25,8 @@ const generator = createGeneration({ engines, models, tracks, device: process.en
 const publishing = createPublishing({
   dir: path.join(cfg.dataDir, 'publications'), tracks, token: (base) => accessToken(cfg, base), version: manifest.version,
 });
+const playerFile = path.join(cfg.dataDir, 'player.json');
+const player = await stat(playerFile) ? JSON.parse(await fs.readFile(playerFile, 'utf8')) : { tone: 'green' };
 const session = () => launcherGet(cfg, '/v1/session');
 
 process.on('exit', () => engines.terminate());
@@ -35,6 +37,8 @@ const STATIC = new Map([
   ['/spectrum.js', ['spectrum.js', 'text/javascript; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
 ]);
+
+const TONES = new Set(['red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'violet', 'cycle']);
 
 function rangeOf(header, size) {
   if (!header) return { start: 0, end: size - 1 };
@@ -65,6 +69,10 @@ async function sendAudio(req, res, track) {
   await pipeline(createReadStream(file, range), res).catch((error) => {
     if (!res.destroyed) throw error;
   });
+}
+
+async function withPublication(account, track) {
+  return { ...track, published: await publishing.published(account, track.id) };
 }
 
 async function json(req) {
@@ -102,6 +110,7 @@ async function route(req, res, url) {
       } : null,
       media: Boolean(mediaUrl(account)),
       preferences: prefs, ...modelState, outputDir: cfg.outputDir, engines: engineState, generation: generator.current(),
+      tone: player.tone,
     });
   }
   if (pathname === '/api/preferences' && method === 'PUT') {
@@ -109,6 +118,13 @@ async function route(req, res, url) {
     // The Music interface is in English. Preserve the launcher language preference when applying a theme.
     const current = await preferences(cfg);
     return sendJson(res, 200, await setPreferences(cfg, { locale: current.locale, theme: value?.theme }));
+  }
+  if (pathname === '/api/player' && method === 'PUT') {
+    const { tone } = await json(req) ?? {};
+    if (!TONES.has(tone)) throw new MusicError(400, 'invalid_tone', 'Unknown player colour.');
+    player.tone = tone;
+    await writeJson(playerFile, player);
+    return sendJson(res, 200, player);
   }
   const modelId = /^\/api\/models\/([a-z0-9.-]+)\/download$/.exec(pathname)?.[1];
   if (modelId && method === 'POST') {
@@ -134,14 +150,13 @@ async function route(req, res, url) {
       }),
       session().catch(() => null),
     ]);
-    result.tracks = await Promise.all(result.tracks.map(async (track) => ({
-      ...track, published: await publishing.published(account, track.id),
-    })));
+    result.tracks = await Promise.all(result.tracks.map((track) => withPublication(account, track)));
     return sendJson(res, 200, result);
   }
-  const match = /^\/api\/tracks\/([^/]+)\/(audio|media)$/.exec(pathname);
+  const match = /^\/api\/tracks\/([^/]+)(?:\/(audio|media))?$/.exec(pathname);
   if (match && TRACK_ID.test(match[1])) {
     const track = await tracks.get(match[1]);
+    if (track && !match[2] && method === 'GET') return sendJson(res, 200, await withPublication(await session().catch(() => null), track));
     if (track && match[2] === 'audio' && ['GET', 'HEAD'].includes(method)) return sendAudio(req, res, track);
     if (track && match[2] === 'media' && method === 'POST') {
       return sendJson(res, 200, await publishing.upload(await session(), track));
