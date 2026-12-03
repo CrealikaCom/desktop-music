@@ -9,6 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { gaplessMp3, makeLoop } from '../src/loop.js';
 import { createModels } from '../src/models.js';
 
 async function tempDir(t) {
@@ -201,4 +202,36 @@ test('downloads resume partial files and reuse verified weights across models', 
   assert.equal(await restarted.ready(restarted.model('xl')), true);
   await fs.writeFile(path.join(tmp, 'encoder.gguf'), Buffer.alloc(content.length));
   assert.equal(await restarted.ready(restarted.model('xl')), false);
+});
+
+test('a loop has the chosen length and its end leads into its start', () => {
+  const rate = 1000;
+  const frames = 24 * rate;
+  const wav = Buffer.alloc(44 + frames * 4);
+  wav.write('RIFF', 0); wav.write('WAVEfmt ', 8); wav.write('data', 36);
+  wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(2, 22);
+  wav.writeUInt32LE(rate, 24); wav.writeUInt16LE(16, 34); wav.writeUInt32LE(frames * 4, 40);
+  // Every sample holds its own position, the right channel negated.
+  for (let i = 0; i < frames; i++) {
+    wav.writeInt16LE(i, 44 + i * 4);
+    wav.writeInt16LE(-i, 46 + i * 4);
+  }
+  const { wav: loop, length } = makeLoop(wav, 15);
+  // One MP3 frame of the loop's end comes first, then the loop, then its start again.
+  const left = (i) => loop.readInt16LE(44 + (1152 + i) * 4);
+  assert.equal(length, 15 * rate);
+  assert.equal((loop.length - 44) / 4 % 1152, 0);
+  assert.equal(loop.readUInt32LE(40), loop.length - 44);
+  assert.equal(left(length - 1), 16999);
+  assert.equal(left(0), 17000);
+  assert.equal(loop.readInt16LE(46 + 1152 * 4), -17000);
+  assert.equal(left(180), 2180);
+  assert.equal(left(-1), left(length - 1));
+  assert.equal(left(length), left(0));
+
+  const mp3 = gaplessMp3(Buffer.from([0xff, 0xfb, 0xb4, 0x00]), length);
+  const trim = mp3.readUIntBE(177, 3);
+  assert.equal(mp3.readUInt32BE(44) * 1152 - (trim >> 12) - (trim & 4095), length);
+  assert.throws(() => makeLoop(wav, 22), /too short/);
+  assert.throws(() => makeLoop(Buffer.alloc(64), 15), /no WAV/);
 });

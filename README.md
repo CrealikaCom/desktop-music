@@ -11,14 +11,13 @@ access token to the service backend.
 
 ## Install in Crealika Desktop
 
-Requires [Crealika Desktop](https://github.com/CrealikaCom/desktop) 0.1.3 or newer. Install Music
+Requires [Crealika Desktop](https://github.com/CrealikaCom/desktop) 0.1.4 or newer. Install Music
 from its card in the launcher. The launcher also installs the engine, the
 [acestep.cpp](https://github.com/ServeurpersoCom/acestep.cpp) command-line tools, for Windows x64 and
 Linux x64 (CPU or Vulkan).
 
-Regular tracks need nothing else. To enable **Create a loop**, put
-[FFmpeg](https://ffmpeg.org/download.html) with the `libmp3lame` encoder on PATH. The service
-synthesizes extra audio, crossfades the join in PCM and encodes the resulting loop as MP3.
+**Create a loop** synthesizes extra audio, crossfades the join and encodes the result as MP3 with the
+engine's own `mp3-codec`. It needs engine version 973517b-2 or newer.
 
 To install a checkout instead of the release, add it to `<home>/config/catalog.json` (the default
 home is `~/Crealika`) and restart the launcher:

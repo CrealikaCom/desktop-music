@@ -2,6 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { gaplessMp3, makeLoop } from './loop.js';
 import { MusicError, stat } from './storage.js';
 
 export const DURATIONS = [15, 30, 60, 90, 120];
@@ -26,23 +27,12 @@ function inputOf(body, models) {
   return { caption, lyrics, duration, loop, seed, model };
 }
 
-async function encodeLoop(engine, ffmpeg, input, output, duration, signal) {
-  // Mix the continuation after the cut into the start, so the last sample leads into the crossfade.
-  const start = 2;
-  const fade = 0.18;
-  const end = start + duration;
-  const filters = [
-    '[0:a]asplit=3[begin][middle][continuation]',
-    '[begin]atrim=start=' + start + ':duration=' + fade + ',asetpts=PTS-STARTPTS[head]',
-    '[middle]atrim=start=' + (start + fade) + ':end=' + end + ',asetpts=PTS-STARTPTS[body]',
-    '[continuation]atrim=start=' + end + ':duration=' + fade + ',asetpts=PTS-STARTPTS[tail]',
-    '[tail][head]acrossfade=d=' + fade + '[seam]',
-    '[seam][body]concat=n=2:v=0:a=1[out]',
-  ].join(';');
-  await engine.run(ffmpeg, [
-    '-loglevel', 'error', '-nostdin', '-i', input, '-filter_complex', filters,
-    '-map', '[out]', '-c:a', 'libmp3lame', '-q:a', '2', output,
-  ], 'Loop encoding', signal);
+async function encodeLoop(engine, codec, input, output, duration, signal) {
+  const joined = path.join(path.dirname(output), 'loop.wav');
+  const { wav, length } = makeLoop(await fs.readFile(input), duration);
+  await fs.writeFile(joined, wav, { mode: 0o600 });
+  await engine.run(codec, ['-i', joined, '-o', output, '-b', '192'], 'Loop encoding', signal);
+  await fs.writeFile(output, gaplessMp3(await fs.readFile(output), length));
 }
 
 export function createGeneration({ engine, models, modelsDir, tracks, device }) {
@@ -60,7 +50,7 @@ export function createGeneration({ engine, models, modelsDir, tracks, device }) 
     let dir;
     try {
       if (!await models.ready(model)) throw new Error('Download and verify the selected model first.');
-      const { planner, synth, ffmpeg } = await engine.require(loop);
+      const { planner, synth, codec } = await engine.require(loop);
       signal.throwIfAborted();
       dir = await fs.mkdtemp(path.join(os.tmpdir(), 'crealika-music-'));
       const request = path.join(dir, 'request.json');
@@ -91,7 +81,7 @@ export function createGeneration({ engine, models, modelsDir, tracks, device }) 
       const output = path.join(dir, 'track0.mp3');
       if (loop) {
         active.phase = 'looping';
-        await encodeLoop(engine, ffmpeg, path.join(dir, 'track0.wav'), output, duration, signal);
+        await encodeLoop(engine, codec, path.join(dir, 'track0.wav'), output, duration, signal);
       }
       const audio = await stat(output);
       if (!audio?.isFile() || !audio.size) throw new Error('ACE-Step returned no MP3 file.');

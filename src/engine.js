@@ -30,12 +30,12 @@ export function createEngine({ dir, env = process.env }) {
   let child = null;
 
   async function binaries() {
-    const [planner, synth, ffmpeg] = await Promise.all([
+    const [planner, synth, codec] = await Promise.all([
       findExecutable('ace-lm', directories),
       findExecutable('ace-synth', directories),
-      findExecutable('ffmpeg', [dir, ...directories, ...paths]),
+      findExecutable('mp3-codec', directories),
     ]);
-    return { planner, synth, ffmpeg };
+    return { planner, synth, codec };
   }
 
   function run(file, args, label, signal) {
@@ -75,15 +75,15 @@ export function createEngine({ dir, env = process.env }) {
 
   return {
     async status() {
-      const { planner, synth, ffmpeg } = await binaries();
-      return { ready: Boolean(planner && synth), looping: Boolean(ffmpeg), dir };
+      const { planner, synth, codec } = await binaries();
+      return { ready: Boolean(planner && synth), looping: Boolean(codec), dir };
     },
     async require(loop) {
       const selected = await binaries();
       if (!selected.planner || !selected.synth) {
         throw new MusicError(409, 'engine_missing', 'Install the acestep.cpp engine in Crealika Desktop to generate music.');
       }
-      if (loop && !selected.ffmpeg) throw new MusicError(409, 'ffmpeg_missing', 'Install FFmpeg to create a loop.');
+      if (loop && !selected.codec) throw new MusicError(409, 'engine_outdated', 'Update the acestep.cpp engine in Crealika Desktop to create a loop.');
       return selected;
     },
     run,

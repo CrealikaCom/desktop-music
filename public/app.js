@@ -100,7 +100,7 @@ function renderComposer() {
   $('cancel').disabled = action;
   $('model-notice').hidden = Boolean(model?.ready && !engineMissing);
   $('model-notice-text').textContent = engineMissing ? 'Install the acestep.cpp engine in Crealika Desktop to generate tracks.' : 'Download this model to use it offline.';
-  $('loop-hint').hidden = state.engine.looping;
+  $('loop-hint').hidden = engineMissing || state.engine.looping;
   $('generation-progress').hidden = !busy;
   message('job-status', phaseLabels[phase]);
   message('job-error', state.generation?.error);
