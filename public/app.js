@@ -211,7 +211,7 @@ function renderPlayer() {
   message('job-status', busy ? phaseLabels[phase] : playing ? 'Playing' : audio.currentTime ? 'Paused' : phaseLabels[phase] ?? (track ? 'Ready' : ''));
   $('job-status').classList.toggle('is-live', busy || playing);
   $('player').classList.toggle('is-playing', playing);
-  for (const id of ['play', 'position', 'volume', 'mute']) $(id).hidden = !track;
+  for (const id of ['play', 'position', 'volume', 'mute', 'tones']) $(id).hidden = !track;
   for (const button of document.querySelectorAll('.play')) {
     const active = playing && button.dataset.track === track.id;
     setIcon(button, active ? 'pause' : 'play', active ? 'Pause' : 'Play');
@@ -329,8 +329,8 @@ function showTrack(next) {
 async function loadTrack(id) {
   const request = ++trackRequest;
   try {
-    const next = id ? await api('/api/tracks/' + id) : (await api('/api/tracks?limit=1')).tracks[0];
-    if (next && request === trackRequest) showTrack(next);
+    const next = await api('/api/tracks/' + id);
+    if (request === trackRequest) showTrack(next);
   } catch (error) {
     if (request === trackRequest) showToast(error.message);
   }
@@ -502,7 +502,8 @@ function refresh() {
     const made = next.generation?.trackId;
     const newTrack = made !== previous?.generation?.trackId && made;
     if (accountChanged || newTrack) {
-      void loadTrack(newTrack || track?.id);
+      const id = newTrack || track?.id;
+      if (id) void loadTrack(id);
       if (tab === 'history') void loadHistory();
     }
   }).catch((error) => {
