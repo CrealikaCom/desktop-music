@@ -90,6 +90,16 @@ check that every theme defines the same tokens.
 All strings of the kit live in `i18n.js`; theme names live in `themes/themes.json`. A new locale
 is a block in `i18n.js` plus theme names. Everything else in the repository is English.
 
+The kit speaks English, Russian and Spanish (`LOCALES`). An app offers and accepts only
+`DEFAULT_LOCALES` (English and Russian) unless it passes its own `locales` to `mountAppHeader`,
+`openSettings` and `startPreferences`: a language is added to an app once the app's own strings are
+translated. A stored locale the app does not accept falls back to `defaultLocale`.
+
+Local storage belongs to one origin. Sites on sibling subdomains share the locale through a cookie:
+`shareLocale({ domain: '.example.com' })` before `startPreferences` makes the kit keep the locale in the
+`crealika_locale` cookie on that domain (one year, `SameSite=Lax`) and prefer it over local storage, so a
+language chosen on one site applies on the others. Without the call nothing is shared.
+
 ## Figures
 
 ```js

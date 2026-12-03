@@ -81,7 +81,7 @@ export function createEngine({ dir, env = process.env }) {
     async require(loop) {
       const selected = await binaries();
       if (!selected.planner || !selected.synth) {
-        throw new MusicError(409, 'engine_missing', 'Install ace-lm and ace-synth to generate music.');
+        throw new MusicError(409, 'engine_missing', 'Install the acestep.cpp engine in Crealika Desktop to generate music.');
       }
       if (loop && !selected.ffmpeg) throw new MusicError(409, 'ffmpeg_missing', 'Install FFmpeg to create a loop.');
       return selected;

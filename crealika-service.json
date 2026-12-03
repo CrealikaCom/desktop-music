@@ -5,5 +5,5 @@
   "description": "Generate music on your computer.",
   "runtime": "node",
   "entry": "server.js",
-  "engines": []
+  "engines": ["ace-step"]
 }

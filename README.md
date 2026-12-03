@@ -11,51 +11,25 @@ access token to the service backend.
 
 ## Install in Crealika Desktop
 
-Requires [Crealika Desktop](https://github.com/CrealikaCom/desktop). To install a checkout, add
-the Music entry to the `services` array in `<home>/config/catalog.json`. The default home
-directory is `~/Crealika`.
+Requires [Crealika Desktop](https://github.com/CrealikaCom/desktop) 0.1.3 or newer. Install Music
+from its card in the launcher. The launcher also installs the engine, the
+[acestep.cpp](https://github.com/ServeurpersoCom/acestep.cpp) command-line tools, for Windows x64 and
+Linux x64 (CPU or Vulkan).
+
+Regular tracks need nothing else. To enable **Create a loop**, put
+[FFmpeg](https://ffmpeg.org/download.html) with the `libmp3lame` encoder on PATH. The service
+synthesizes extra audio, crossfades the join in PCM and encodes the resulting loop as MP3.
+
+To install a checkout instead of the release, add it to `<home>/config/catalog.json` (the default
+home is `~/Crealika`) and restart the launcher:
 
 ```json
 {
   "services": [
-    { "id": "music", "source": { "type": "dir", "path": "/absolute/path/to/crealika-desktop-music" } }
+    { "id": "music", "source": { "type": "dir", "path": "/absolute/path/to/desktop-music" } }
   ]
 }
 ```
-
-Restart the launcher if it is open. Install Music from its card, then open it. Use **Reinstall**
-to pick up source changes. The service also supports the launcher's archive source with a
-`file:` URL and the archive's SHA-256.
-
-### Install the engine
-
-Music starts the native [acestep.cpp](https://github.com/ServeurpersoCom/acestep.cpp) command-line
-tools locally. Install `ace-lm` and `ace-synth` and their runtime libraries together in
-`<home>/engines/ace-step/`. Executables installed on the system PATH also work. On Windows
-the filenames are `ace-lm.exe` and `ace-synth.exe`.
-
-For a source build, see the upstream build prerequisites for your operating system and
-accelerator. The following commands build the tested engine revision with its default backends.
-To choose GPU support, configure CMake with the appropriate upstream option for CUDA, Vulkan,
-or Metal.
-
-```sh
-git clone https://github.com/ServeurpersoCom/acestep.cpp.git
-cd acestep.cpp
-git checkout 973517be024ff8b6bbd50e0adc9e308ab2ed71b3
-git submodule update --init --recursive
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_BUILD_RPATH_USE_ORIGIN=ON
-cmake --build build --config Release --target ace-lm ace-synth
-```
-
-Use the executables and libraries from the build directory (typically `build/Release/` with
-Visual Studio). On Linux, if the executables require shared libraries outside the build
-directory, install those runtime dependencies as well.
-
-Regular tracks need only ACE-Step. To enable **Create a loop**, also put
-[FFmpeg](https://ffmpeg.org/download.html) with the `libmp3lame` encoder on PATH or in the
-engine directory. The service synthesizes extra audio, crossfades the join in PCM and encodes
-the resulting loop as MP3.
 
 ### Download models
 
@@ -85,7 +59,7 @@ The launcher runs the service from `crealika-service.json`.
 
 The service release workflow tests a matching `v<version>` tag and produces a launcher
 archive, a SHA-256 file and `catalog-entry.json`. The tagged archive contains the Node service and
-UI. Set up the native engine on the computer as described above. To generate the release artifacts
+UI; the engine comes from the launcher's engine catalog. To generate the release artifacts
 locally from a version tag, run `node scripts/release-archive.js v<version>`.
 
 Update the vendored UI with `node scripts/sync-ui-core.js /path/to/crealika-ui-core`.

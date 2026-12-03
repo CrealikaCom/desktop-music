@@ -78,6 +78,7 @@ const header = mountAppHeader({
     guests: true,
     items: services.map((service) => ({
       id: service.id, name: service.name,
+      summary: service.installed ? undefined : 'Not installed: opens Crealika Desktop',
       onSelect: () => api('/api/services/' + service.id + '/open', 'POST').catch((error) => showToast(error.message)),
     })),
   })).catch(() => undefined),
@@ -98,7 +99,7 @@ function renderComposer() {
   $('cancel').hidden = !busy;
   $('cancel').disabled = action;
   $('model-notice').hidden = Boolean(model?.ready && !engineMissing);
-  $('model-notice-text').textContent = engineMissing ? 'Install the ACE-Step engine to generate tracks.' : 'Download this model to use it offline.';
+  $('model-notice-text').textContent = engineMissing ? 'Install the acestep.cpp engine in Crealika Desktop to generate tracks.' : 'Download this model to use it offline.';
   $('loop-hint').hidden = state.engine.looping;
   $('generation-progress').hidden = !busy;
   message('job-status', phaseLabels[phase]);
@@ -338,7 +339,6 @@ function refresh() {
     $('output-dir').textContent = state.outputDir;
     $('models-dir').textContent = state.dir;
     $('engine-notice').hidden = state.engine.ready;
-    $('engine-path').textContent = 'Place ace-lm and ace-synth with their runtime libraries in ' + state.engine.dir + '.';
     renderOptions();
     renderComposer();
     renderModels();

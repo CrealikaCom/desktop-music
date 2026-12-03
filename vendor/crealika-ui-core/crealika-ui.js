@@ -9,9 +9,14 @@
 import { LOCALE_NAMES, STRINGS } from './i18n.js';
 
 export { LOCALE_NAMES };
-export const VERSION = '1.1.0';
+export const VERSION = '1.3.2';
 export const STORAGE_KEY = 'crealika.preferences';
 export const LOCALES = Object.freeze(Object.keys(STRINGS));
+/**
+ * Locales offered and accepted when an app does not list its own (`locales` of the header, settings and
+ * startPreferences). A locale joins an app only when the app's own strings are translated too.
+ */
+export const DEFAULT_LOCALES = Object.freeze(['en', 'ru']);
 
 const THEME_ID = /^[a-z][a-z0-9-]{0,31}$/;
 
@@ -170,6 +175,50 @@ export function resolveTheme(choice, registry, prefersDark) {
   return { choice: 'system', theme: registry.system[scheme], scheme };
 }
 
+// ---- shared locale ----
+// Local storage belongs to one origin, so sites on sibling subdomains (crealika.com, voice.crealika.com)
+// do not see each other's choice. With shareLocale(domain) the locale is also kept in a cookie on that
+// domain: a choice made on one site applies on the others.
+
+export const LOCALE_COOKIE = 'crealika_locale';
+const LOCALE_COOKIE_MAX_AGE = 365 * 24 * 3600;
+let sharedLocale = null;
+
+/** @returns {string|undefined} The locale from a Cookie header / document.cookie string. */
+export function parseLocaleCookie(cookies) {
+  const match = new RegExp(`(?:^|;\\s*)${LOCALE_COOKIE}=([a-z]{2})(?:;|$)`).exec(cookies ?? '');
+  return normalizeLocale(match?.[1]);
+}
+
+/**
+ * @param {string} locale
+ * @param {{domain?: string|null, secure?: boolean}} [options] domain like `.example.com`; none — this host only.
+ * @returns {string} A document.cookie assignment for the locale cookie.
+ */
+export function localeCookie(locale, { domain = null, secure = false } = {}) {
+  return [`${LOCALE_COOKIE}=${locale}`, 'Path=/', `Max-Age=${LOCALE_COOKIE_MAX_AGE}`, 'SameSite=Lax',
+    ...(domain ? [`Domain=${domain}`] : []), ...(secure ? ['Secure'] : [])].join('; ');
+}
+
+/**
+ * Shares the locale between the sites of a domain through a cookie. Call before startPreferences.
+ * @param {{domain?: string|null}} [options] Cookie domain (for example `.example.com`); none — this host only.
+ */
+export function shareLocale({ domain = null } = {}) {
+  sharedLocale = { domain };
+}
+
+function readSharedLocale() {
+  if (!sharedLocale || typeof document === 'undefined') return undefined;
+  return parseLocaleCookie(document.cookie);
+}
+
+function writeSharedLocale(locale) {
+  if (!sharedLocale || typeof document === 'undefined' || !normalizeLocale(locale)) return;
+  const secure = globalThis.location?.protocol === 'https:';
+  document.cookie = localeCookie(locale, { domain: sharedLocale.domain, secure });
+}
+
 // ---- initial preferences ----
 
 /**
@@ -247,16 +296,24 @@ export function onThemeApplied(listener) {
 /**
  * Page start: theme registry, initial preferences, theme on <html>, and a local storage record
  * when the preferences came from the account.
- * @param {{defaultLocale: string, account?: {locale?: string, theme?: string|null, loginId?: string}}} options
+ * locales — locales the app accepts (default DEFAULT_LOCALES); another stored locale falls back to defaultLocale.
+ * @param {{defaultLocale: string, account?: {locale?: string, theme?: string|null, loginId?: string}, locales?: readonly string[]}} options
  * @returns {Promise<{locale: string, theme: string, registry: object, fromAccount: boolean}>}
  */
-export async function startPreferences({ defaultLocale, account }) {
+export async function startPreferences({ defaultLocale, account, locales = DEFAULT_LOCALES }) {
   const registry = await loadRegistry();
-  const stored = readStored();
+  const local = readStored();
+  // The shared cookie holds the latest choice made on any site of the domain; a locale this app does not
+  // offer (Spanish chosen on a translated guest page) leaves the app's own stored locale in place.
+  const shared = readSharedLocale();
+  const stored = shared && locales.includes(shared) ? { ...local, locale: shared } : local;
   const initial = initialPreferences({ defaultLocale, account, stored });
+  // A locale the app does not offer (stored by another page of the same site) falls back to the default.
+  if (!locales.includes(initial.locale)) initial.locale = locales.includes(defaultLocale) ? defaultLocale : locales[0];
   const resolved = applyTheme(initial.theme, registry);
   if (initial.fromAccount) {
     writeStored({ locale: initial.locale, theme: resolved.choice, scheme: resolved.scheme, loginId: initial.loginId });
+    writeSharedLocale(initial.locale);
   }
   return { locale: initial.locale, theme: resolved.choice, registry, fromAccount: initial.fromAccount };
 }
@@ -264,6 +321,7 @@ export async function startPreferences({ defaultLocale, account }) {
 /** Stores the applied preferences in local storage, keeping loginId. */
 export function storePreferences({ locale, theme }) {
   const resolved = resolveTheme(theme, state.registry, prefersDark());
+  writeSharedLocale(locale);
   return writeStored({ locale, theme: resolved.choice, scheme: resolved.scheme, loginId: readStored()?.loginId });
 }
 
@@ -493,7 +551,7 @@ let openDialog;
  *   the offered languages (all supported by default); with one language the field is hidden.
  * @returns {Promise<'applied'|'cancelled'>}
  */
-export async function openSettings({ preferences, onLocale, locales = LOCALES }) {
+export async function openSettings({ preferences, onLocale, locales = DEFAULT_LOCALES }) {
   if (openDialog) {
     openDialog.focus();
     return 'cancelled';
@@ -746,7 +804,7 @@ function menuKeys(menu, close) {
 export function mountAppHeader(options) {
   let locale = normalizeLocale(options.locale) ?? 'en';
   let account = options.account;
-  const locales = (options.locales ?? LOCALES).filter((value) => LOCALES.includes(value));
+  const locales = (options.locales ?? DEFAULT_LOCALES).filter((value) => LOCALES.includes(value));
   const homeUrl = options.homeUrl ?? '/';
   const switcherItems = options.switcher?.items ?? [];
   const current = switcherItems.find((item) => item.id === options.switcher?.current);
@@ -975,9 +1033,9 @@ export function mountAppHeader(options) {
         item.summary ? element('span', { class: 'cr-switcher-summary' }, localized(item.summary, locale)) : null)];
       const currentAttr = item.id === current?.id ? 'page' : undefined;
       let node;
-      if (item.href && status !== 'soon') {
+      if (item.href) {
         node = element('a', { href: item.href, class: 'cr-switcher-item', 'aria-current': currentAttr }, ...body);
-      } else if (item.onSelect && status !== 'soon') {
+      } else if (item.onSelect) {
         node = element('button', {
           type: 'button', class: 'cr-switcher-item', 'aria-current': currentAttr,
           onclick: () => {

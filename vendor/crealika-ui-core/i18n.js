@@ -2,7 +2,7 @@
 // translations; the rest of the code is locale-neutral. A new locale: a block here and its
 // theme names in themes/themes.json.
 
-export const LOCALE_NAMES = Object.freeze({ en: 'English', ru: 'Русский' });
+export const LOCALE_NAMES = Object.freeze({ en: 'English', ru: 'Русский', es: 'Español' });
 
 export const STRINGS = Object.freeze({
   en: Object.freeze({
@@ -58,5 +58,32 @@ export const STRINGS = Object.freeze({
     closeMenu: 'Закрыть навигацию',
     beta: 'Бета',
     soon: 'Скоро',
+  }),
+  es: Object.freeze({
+    menu: 'Menú de la cuenta',
+    settings: 'Ajustes',
+    logout: 'Cerrar sesión',
+    language: 'Idioma',
+    theme: 'Tema',
+    system: 'Del sistema',
+    apply: 'Aplicar',
+    cancel: 'Cancelar',
+    localOnly: 'Los ajustes solo se han guardado en este dispositivo: no se pudieron guardar en tu cuenta.',
+    home: 'Inicio de Crealika',
+    services: 'Servicios',
+    servicesNav: 'Servicios de Crealika',
+    pageNav: 'Navegación de la página',
+    signIn: 'Iniciar sesión',
+    account: 'Crealika ID',
+    signedInAs: 'Sesión iniciada como',
+    light: 'Claro',
+    dark: 'Oscuro',
+    toLight: 'Cambiar al tema claro',
+    toDark: 'Cambiar al tema oscuro',
+    languageMenu: 'Idioma',
+    openMenu: 'Abrir la navegación',
+    closeMenu: 'Cerrar la navegación',
+    beta: 'Beta',
+    soon: 'Pronto',
   }),
 });

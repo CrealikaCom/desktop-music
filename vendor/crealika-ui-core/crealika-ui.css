@@ -140,8 +140,8 @@ a.cr-header-service:hover { color: var(--cr-highlight-text); }
 
 .cr-switcher-label { font-size: 14px; }
 
-/* Switcher button of the current app: its name instead of "Services", after a divider. */
-.cr-switcher.is-service { padding-left: 8px; border-left: 1px solid var(--cr-border-strong); }
+/* The switcher sits after a divider next to the logo; in an app its button shows the app's name instead of "Services". */
+.cr-switcher { padding-left: 8px; border-left: 1px solid var(--cr-border-strong); }
 .cr-switcher.is-service .cr-switcher-button { color: var(--cr-text); }
 .cr-switcher.is-service .cr-switcher-label { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; }
 .cr-switcher.is-service .cr-switcher-button > svg:last-child { color: var(--cr-text-muted); }

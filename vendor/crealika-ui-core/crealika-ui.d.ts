@@ -3,6 +3,8 @@
 export declare const VERSION: string;
 export declare const STORAGE_KEY: string;
 export declare const LOCALES: readonly string[];
+/** Locales offered and accepted when an app does not list its own. */
+export declare const DEFAULT_LOCALES: readonly string[];
 export declare const LOCALE_NAMES: Readonly<Record<string, string>>;
 
 export interface Preferences {
@@ -135,8 +137,16 @@ export declare function onThemeApplied(listener: (resolved: ResolvedTheme) => vo
 export declare function startPreferences(options: {
   defaultLocale: string;
   account?: AccountPreferences;
+  /** Locales the app accepts; default DEFAULT_LOCALES. */
+  locales?: readonly string[];
 }): Promise<Preferences & { registry: ThemeRegistry; fromAccount: boolean }>;
 export declare function storePreferences(value: Preferences): boolean;
+/** Name of the cookie that shares the locale between the sites of a domain. */
+export declare const LOCALE_COOKIE: string;
+export declare function parseLocaleCookie(cookies: string | null | undefined): string | undefined;
+export declare function localeCookie(locale: string, options?: { domain?: string | null; secure?: boolean }): string;
+/** Shares the locale between the sites of a domain through a cookie; call before startPreferences. */
+export declare function shareLocale(options?: { domain?: string | null }): void;
 export declare function showToast(message: string, timeout?: number): HTMLElement;
 export declare function createDropzone(options: {
   label: string;
