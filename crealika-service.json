@@ -1,7 +1,7 @@
 {
   "id": "music",
   "name": "Music",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Generate music on your computer.",
   "runtime": "node",
   "entry": "server.js",
