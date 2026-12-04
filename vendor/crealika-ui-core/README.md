@@ -119,6 +119,8 @@ The label is also the tooltip. `is-danger` makes the icon red.
 if (await confirmDialog({ title: 'Delete the track?', message: 'This cannot be undone.', action: 'Delete', danger: true })) remove();
 ```
 
+`note` adds a smaller line under the message.
+
 ## Music player
 
 Link `crealika-player.css` after `crealika-ui.css`.

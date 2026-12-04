@@ -531,6 +531,9 @@ button.cr-switcher-item {
 
 .cr-dialog-body { display: grid; gap: 16px; }
 
+.cr-confirm .cr-dialog-body { gap: 6px; }
+.cr-confirm small { color: var(--cr-text-muted); font-size: 13px; }
+
 /* Long names in a question take at most three lines. */
 .cr-confirm .cr-dialog-title {
   display: -webkit-box;

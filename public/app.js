@@ -191,8 +191,13 @@ function trackActions(item) {
 }
 
 async function removeTrack(item) {
-  const message = 'The MP3 is deleted from this computer. A copy in the Media Library stays.';
-  if (!await confirmDialog({ title: 'Delete “' + item.caption + '”?', message, action: 'Delete', danger: true })) return;
+  if (!await confirmDialog({
+    title: 'Delete “' + item.caption + '”?',
+    message: 'The file will be deleted from this computer.',
+    note: 'If you saved a copy to the Media Library, it will stay there.',
+    action: 'Delete',
+    danger: true,
+  })) return;
   try {
     await api('/api/tracks/' + item.id, 'DELETE');
   } catch (error) {

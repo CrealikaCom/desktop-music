@@ -187,6 +187,7 @@ export declare function createSlider(options: {
 export declare function confirmDialog(options: {
   title: string;
   message?: string;
+  note?: string;
   action: string;
   danger?: boolean;
   locale?: string;

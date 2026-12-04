@@ -9,7 +9,7 @@
 import { LOCALE_NAMES, STRINGS } from './i18n.js';
 
 export { LOCALE_NAMES };
-export const VERSION = '1.5.0';
+export const VERSION = '1.6.0';
 export const STORAGE_KEY = 'crealika.preferences';
 export const LOCALES = Object.freeze(Object.keys(STRINGS));
 /**
@@ -533,18 +533,18 @@ export function createSlider({ label, min = 0, max = 100, step = 1, value = min,
 
 /**
  * Asks to confirm an action. Cancel has the focus; Esc cancels too.
- * @param {{ title: string, message?: string, action: string, danger?: boolean, locale?: string }} options
- *   action labels the confirming button; danger makes it red.
+ * @param {{ title: string, message?: string, note?: string, action: string, danger?: boolean, locale?: string }} options
+ *   note is a smaller line under the message; action labels the confirming button; danger makes it red.
  * @returns {Promise<boolean>} Whether the user confirmed.
  */
-export function confirmDialog({ title, message, action, danger = false, locale }) {
+export function confirmDialog({ title, message, note, action, danger = false, locale }) {
   const titleId = uid('confirm-title');
   const bodyId = uid('confirm-body');
   const dialog = element('dialog', {
     class: 'cr-dialog cr-confirm', role: 'alertdialog', 'aria-labelledby': titleId, 'aria-describedby': message ? bodyId : undefined,
   }, element('form', { method: 'dialog' },
     element('h2', { class: 'cr-dialog-title', id: titleId }, title),
-    message ? element('div', { class: 'cr-dialog-body', id: bodyId }, message) : null,
+    message ? element('div', { class: 'cr-dialog-body', id: bodyId }, message, note ? element('small', {}, note) : null) : null,
     element('div', { class: 'cr-dialog-actions' },
       element('button', { type: 'submit', class: 'cr-button', autofocus: true }, text(locale, 'cancel')),
       element('button', { type: 'submit', value: 'confirm', class: `cr-button ${danger ? 'cr-button-danger' : 'cr-button-primary'}` }, action))));
