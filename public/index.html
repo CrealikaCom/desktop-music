@@ -6,6 +6,7 @@
   <title>Music · Crealika Desktop</title>
   <link rel="stylesheet" href="/crealika-ui-core/themes/index.css">
   <link rel="stylesheet" href="/crealika-ui-core/crealika-ui.css">
+  <link rel="stylesheet" href="/crealika-ui-core/crealika-player.css">
   <link rel="stylesheet" href="/style.css">
   <!--preferences-->
   <script src="/crealika-ui-core/crealika-prefs.js"></script>
@@ -62,20 +63,7 @@
 
       <div class="panel playback">
         <h2>Playback</h2>
-        <div id="player" class="player" role="group" aria-label="Player">
-          <div class="record" aria-hidden="true"></div>
-          <canvas id="spectrum" aria-hidden="true"></canvas>
-          <button id="play" class="icon-button play" type="button" hidden></button>
-          <span id="job-status" class="player-status" role="status" hidden></span>
-          <input id="volume" class="cr-slider-input" type="range" min="0" max="1" step="0.01" aria-label="Volume" title="Volume" hidden>
-          <button id="mute" class="icon-button" type="button" hidden></button>
-          <div id="tones" role="group" aria-label="Player colour" hidden></div>
-          <div id="position" class="player-position" hidden>
-            <span id="time"></span>
-            <input id="seek" class="cr-slider-input" type="range" min="0" step="0.1" aria-label="Position">
-          </div>
-          <audio id="audio" preload="metadata"></audio>
-        </div>
+        <div id="player"></div>
         <p id="job-error" class="error" role="alert" hidden></p>
         <div id="latest"><p class="muted">Your track will appear here.</p></div>
       </div>
@@ -90,7 +78,7 @@
         <label class="cr-field" for="history-query"><span>Search tracks</span><input id="history-query" class="cr-input" type="search" placeholder="Search by style, lyrics or model" maxlength="200"></label>
         <label class="cr-field" for="history-model"><span>Filter by model</span><select id="history-model" class="cr-input"><option value="">All models</option></select></label>
       </div>
-      <div id="history-list" class="track-list"></div>
+      <div id="history-list" class="cr-track-list"></div>
       <nav class="pagination" aria-label="History pages" id="history-pages" hidden>
         <button id="previous" class="cr-button" type="button">Previous</button>
         <span id="page-number" class="muted"></span>

@@ -170,6 +170,12 @@ test('Desktop session, private playback and account-scoped MP3 publication', { t
   assert.equal((await list()).tracks[0].published, false);
   assert.deepEqual(await (await publish()).json(), { assetId: 'music-asset-2' });
   assert.equal((await list()).tracks[0].published, true);
+
+  const remove = async () => (await request('/api/tracks/' + id, { method: 'DELETE' })).status;
+  assert.equal(await remove(), 200);
+  assert.equal((await list()).total, 0);
+  assert.equal((await request(stream)).status, 404);
+  assert.equal(await remove(), 404);
   assert.deepEqual(errors, []);
 });
 

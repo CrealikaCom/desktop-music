@@ -2,8 +2,8 @@
 
 The shared look of Crealika apps: design tokens and themes, the Onest font, the app header with
 an app switcher and account menu, the language and theme settings dialog, a few building blocks
-(buttons, fields, dialogs, toast, drop zone, busy block, slider) and the figures engine that draws
-little walking people on a canvas.
+(buttons, fields, dialogs, toast, drop zone, busy block, slider), a music player and the figures engine
+that draws little walking people on a canvas.
 
 No dependencies and no build step: the files work in the browser as they are. Serve the folder
 from your app's own origin (it works with a `default-src 'self'` CSP).
@@ -16,6 +16,9 @@ crealika-ui.js         ES module: preferences, theme registry, settings dialog, 
 crealika-ui.d.ts       TypeScript types for crealika-ui.js
 i18n.js                interface strings for every supported locale (the only translated module)
 crealika-prefs.js      classic script for <head>: applies the theme before the first paint
+crealika-player.js     ES module: the music player with a spectrum analyzer, and track rows
+crealika-player.css    styles of the player and the track rows
+crealika-player.d.ts   types for the player
 crealika-figures.js    ES module: the figures engine (also window.CrealikaFigures for classic scripts)
 crealika-figures.d.ts  types for the figures engine
 themes/                themes.json registry, index.css, one <id>.css per theme with the --cr-* tokens
@@ -99,6 +102,39 @@ Local storage belongs to one origin. Sites on sibling subdomains share the local
 `shareLocale({ domain: '.example.com' })` before `startPreferences` makes the kit keep the locale in the
 `crealika_locale` cookie on that domain (one year, `SameSite=Lax`) and prefer it over local storage, so a
 language chosen on one site applies on the others. Without the call nothing is shared.
+
+## Icon buttons
+
+```js
+const download = createIconButton('download', 'Download MP3', { href: '/track.mp3', download: '' });  // a link
+const remove = createIconButton('trash', 'Delete', { class: 'is-danger', onclick: () => removeTrack() });
+setIconButton(save, 'saved', 'Saved');   // another icon and label
+```
+
+The label is also the tooltip. `is-danger` makes the icon red.
+
+## Confirmation
+
+```js
+if (await confirmDialog({ title: 'Delete the track?', message: 'This cannot be undone.', action: 'Delete', danger: true })) remove();
+```
+
+## Music player
+
+Link `crealika-player.css` after `crealika-ui.css`.
+
+```js
+import { createPlayer } from '/crealika-ui-core/crealika-player.js';
+
+const player = createPlayer({ locale: 'en', tone: 'green', onTone: (tone) => remember(tone) });
+panel.append(player.element);
+player.setStatus('Synthesizing audio', true);               // a running job
+player.show({ id: '1', src: '/1.mp3', duration: 49, loop: true });
+list.append(player.createRow({ track, title, note, onOpen: () => open(track), actions: [download, remove] }));
+```
+
+The player is empty until `show`: the controls appear together with a track. Rows follow the player:
+the playing one shows its time and progress. The list itself has the class `cr-track-list`.
 
 ## Figures
 

@@ -184,6 +184,13 @@ export declare function createSlider(options: {
   setLabel(label: string): void;
   setDisabled(disabled: boolean): void;
 };
+export declare function confirmDialog(options: {
+  title: string;
+  message?: string;
+  action: string;
+  danger?: boolean;
+  locale?: string;
+}): Promise<boolean>;
 export declare function openSettings(options: {
   preferences: PreferencesAdapter;
   onLocale?: (locale: string) => void;
@@ -191,4 +198,6 @@ export declare function openSettings(options: {
 }): Promise<"applied" | "cancelled">;
 export declare function localized(value: Localized | undefined, locale: string): string;
 export declare function icon(name: string, size?: number): string;
+export declare function createIconButton(name: string, label: string, attributes?: Record<string, unknown>): HTMLButtonElement | HTMLAnchorElement;
+export declare function setIconButton(button: HTMLElement, name: string, label: string): void;
 export declare function mountAppHeader(options: AppHeaderOptions): AppHeaderController;

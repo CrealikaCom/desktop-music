@@ -62,6 +62,10 @@ export function createTracks(dir) {
       const offset = (page - 1) * limit;
       return { tracks: matches.slice(offset, offset + limit), total: matches.length, page, limit };
     },
+    async remove(id) {
+      await fs.rm(audioPath(id), { force: true });
+      await fs.rm(infoPath(id), { force: true });
+    },
     async save(track, from, signal) {
       await fs.mkdir(dir, { recursive: true });
       const audio = audioPath(track.id);

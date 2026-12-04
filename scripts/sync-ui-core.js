@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const FILES = ['crealika-ui.css', 'crealika-ui.js', 'crealika-ui.d.ts', 'i18n.js', 'crealika-prefs.js',
-  'crealika-figures.js', 'crealika-figures.d.ts', 'README.md', 'LICENSE', 'NOTICE', 'TRADEMARKS.md'];
+  'crealika-player.js', 'crealika-player.css', 'crealika-player.d.ts', 'crealika-figures.js', 'crealika-figures.d.ts', 'README.md', 'LICENSE', 'NOTICE', 'TRADEMARKS.md'];
 const DIRS = ['themes', 'fonts', 'brand'];
 
 const source = process.argv[2];

@@ -9,7 +9,7 @@
 import { LOCALE_NAMES, STRINGS } from './i18n.js';
 
 export { LOCALE_NAMES };
-export const VERSION = '1.3.2';
+export const VERSION = '1.5.0';
 export const STORAGE_KEY = 'crealika.preferences';
 export const LOCALES = Object.freeze(Object.keys(STRINGS));
 /**
@@ -529,6 +529,35 @@ export function createSlider({ label, min = 0, max = 100, step = 1, value = min,
   return api;
 }
 
+// ---- confirmation ----
+
+/**
+ * Asks to confirm an action. Cancel has the focus; Esc cancels too.
+ * @param {{ title: string, message?: string, action: string, danger?: boolean, locale?: string }} options
+ *   action labels the confirming button; danger makes it red.
+ * @returns {Promise<boolean>} Whether the user confirmed.
+ */
+export function confirmDialog({ title, message, action, danger = false, locale }) {
+  const titleId = uid('confirm-title');
+  const bodyId = uid('confirm-body');
+  const dialog = element('dialog', {
+    class: 'cr-dialog cr-confirm', role: 'alertdialog', 'aria-labelledby': titleId, 'aria-describedby': message ? bodyId : undefined,
+  }, element('form', { method: 'dialog' },
+    element('h2', { class: 'cr-dialog-title', id: titleId }, title),
+    message ? element('div', { class: 'cr-dialog-body', id: bodyId }, message) : null,
+    element('div', { class: 'cr-dialog-actions' },
+      element('button', { type: 'submit', class: 'cr-button', autofocus: true }, text(locale, 'cancel')),
+      element('button', { type: 'submit', value: 'confirm', class: `cr-button ${danger ? 'cr-button-danger' : 'cr-button-primary'}` }, action))));
+  return new Promise((resolve) => {
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      resolve(dialog.returnValue === 'confirm');
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+
 // ---- settings dialog ----
 
 let openDialog;
@@ -699,11 +728,44 @@ const ICONS = {
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   chevron: '<path d="m7 10 5 5 5-5"/>',
   arrow: '<path d="M7 17 17 7M9 7h8v8"/>',
+  play: '<path d="M8 5v14l11-7z"/>',
+  pause: '<path d="M6.5 5h3v14h-3zM14.5 5h3v14h-3z"/>',
+  volume: '<path d="M4 9.5v5h3.5L12 18V6L7.5 9.5zM15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10"/>',
+  muted: '<path d="M4 9.5v5h3.5L12 18V6L7.5 9.5zM15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10M4 4l16 16"/>',
+  download: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/>',
+  save: '<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/>',
+  saved: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  trash: '<path d="M4.5 6.5h15M9.5 6.5V4h5v2.5M6.5 6.5 7.5 20h9l1-13.5M10.3 10.5v5.5M13.7 10.5v5.5"/>',
 };
 
 /** @returns {string} SVG icon by name (app icons and grid, sun, moon, globe, arrow…) for innerHTML. */
 export function icon(name, size = 20) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] ?? ICONS.grid}</svg>`;
+}
+
+/** Changes the icon of an icon button and its label, which is also the tooltip. */
+export function setIconButton(button, name, label) {
+  if (button.dataset.icon !== name) {
+    button.dataset.icon = name;
+    button.innerHTML = icon(name);
+  }
+  if (button.title === label) return;
+  button.title = label;
+  button.setAttribute('aria-label', label);
+}
+
+/**
+ * Icon button with a tooltip; with `href` it is a link.
+ * @param {string} name An icon() name.
+ * @param {string} label
+ * @param {Record<string, unknown>} [attributes] Attributes and `on…` listeners; `class` is added to the kit's class.
+ */
+export function createIconButton(name, label, { class: extra, ...attributes } = {}) {
+  const button = element(attributes.href ? 'a' : 'button', {
+    ...(attributes.href ? {} : { type: 'button' }), ...attributes, class: ['cr-icon-button', extra].filter(Boolean).join(' '),
+  });
+  setIconButton(button, name, label);
+  return button;
 }
 
 const asset = (path) => new URL(path, import.meta.url).href;

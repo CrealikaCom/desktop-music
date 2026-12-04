@@ -3,7 +3,7 @@
 Generate music on your computer with ACE-Step and YuE2. Enter a style and lyrics (optional with
 ACE-Step), choose a model and an approximate duration, then play or download the resulting MP3. The History tab
 keeps the tracks on the device, with search and a model filter. Click the title of a track to put its
-settings back in the form for another take.
+settings back in the form for another take. The trash button deletes the MP3 from the device.
 
 Local generation works as a guest. Sign in to Crealika ID from the Crealika Desktop launcher
 to save MP3s to your personal Crealika Media Library. Uploads happen when you choose

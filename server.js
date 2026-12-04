@@ -34,7 +34,6 @@ process.on('exit', () => engines.terminate());
 const STATIC = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
-  ['/spectrum.js', ['spectrum.js', 'text/javascript; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
 ]);
 
@@ -157,6 +156,10 @@ async function route(req, res, url) {
   if (match && TRACK_ID.test(match[1])) {
     const track = await tracks.get(match[1]);
     if (track && !match[2] && method === 'GET') return sendJson(res, 200, await withPublication(await session().catch(() => null), track));
+    if (track && !match[2] && method === 'DELETE') {
+      await tracks.remove(track.id);
+      return sendJson(res, 200, { ok: true });
+    }
     if (track && match[2] === 'audio' && ['GET', 'HEAD'].includes(method)) return sendAudio(req, res, track);
     if (track && match[2] === 'media' && method === 'POST') {
       return sendJson(res, 200, await publishing.upload(await session(), track));

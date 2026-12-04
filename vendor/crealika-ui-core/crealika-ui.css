@@ -531,6 +531,15 @@ button.cr-switcher-item {
 
 .cr-dialog-body { display: grid; gap: 16px; }
 
+/* Long names in a question take at most three lines. */
+.cr-confirm .cr-dialog-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
 .cr-dialog-actions {
   display: flex;
   flex-wrap: wrap;
@@ -623,6 +632,35 @@ button.cr-switcher-item {
   border-color: var(--cr-danger);
   color: var(--cr-danger);
 }
+
+/* ---- icon buttons (createIconButton) ---- */
+
+.cr-icon-button {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--cr-radius-control);
+  background: transparent;
+  color: var(--cr-text-muted);
+  cursor: pointer;
+}
+
+.cr-icon-button:hover:not(:disabled) { background: var(--cr-surface-hover); color: var(--cr-text); }
+
+.cr-icon-button:focus-visible {
+  outline: 2px solid var(--cr-focus);
+  outline-offset: 2px;
+}
+
+.cr-icon-button:disabled { opacity: 0.55; cursor: default; }
+
+.cr-icon-button.is-danger,
+.cr-icon-button.is-danger:hover:not(:disabled) { color: var(--cr-danger); }
 
 /* ---- toast ---- */
 
