@@ -11,6 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createGeneration } from '../src/generation.js';
 import { gaplessMp3, makeLoop, songLoop } from '../src/loop.js';
+import { mixWav, resampleWav, wavDuration } from '../src/mix.js';
 import { createModels } from '../src/models.js';
 
 async function tempDir(t) {
@@ -138,7 +139,10 @@ test('Desktop session, private playback and account-scoped MP3 publication', { t
   assert.match(await (await request('/')).text(), /Generate music/);
   const state = await (await request('/api/state')).json();
   assert.equal(state.media, false);
-  assert.equal(state.models.length, 3);
+  assert.equal(state.models.length, 4);
+  assert.deepEqual(Object.keys(state.engines), ['ace-step', 'yue2', 'magenta']);
+  assert.equal(state.engines.magenta.accompany, true);
+  assert.equal(state.engines.magenta.lyrics, false);
   assert.equal(state.tone, 'green');
   const setTone = async (tone) => (await request('/api/player', { method: 'PUT', body: JSON.stringify({ tone }) })).status;
   assert.equal(await setTone('plaid'), 400);
@@ -219,12 +223,12 @@ test('downloads resume partial files and reuse verified weights across models', 
 });
 
 // A stereo WAV file with 1000 samples a second; level(i) is the left channel, the right one is negated.
-function wavOf(seconds, level) {
-  const frames = seconds * 1000;
+function wavOf(seconds, level, rate = 1000) {
+  const frames = seconds * rate;
   const wav = Buffer.alloc(44 + frames * 4);
   wav.write('RIFF', 0); wav.write('WAVEfmt ', 8); wav.write('data', 36);
   wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(2, 22);
-  wav.writeUInt32LE(1000, 24); wav.writeUInt16LE(16, 34); wav.writeUInt32LE(frames * 4, 40);
+  wav.writeUInt32LE(rate, 24); wav.writeUInt16LE(16, 34); wav.writeUInt32LE(frames * 4, 40);
   for (let i = 0; i < frames; i++) {
     wav.writeInt16LE(level(i), 44 + i * 4);
     wav.writeInt16LE(-level(i), 46 + i * 4);
@@ -298,4 +302,117 @@ test('a loop has the chosen length and its end leads into its start', () => {
   assert.equal(mp3.readUInt32BE(44) * 1152 - (trim >> 12) - (trim & 4095), length);
   assert.throws(() => makeLoop(wav, 22), /too short/);
   assert.throws(() => makeLoop(Buffer.alloc(64), 15), /no WAV/);
+});
+
+// Magenta RealTime 3 with fake engines: audiocpp_cli writes a part at 2000 samples a second, mp3-codec
+// decodes a track from the history at 1000 and keeps the WAV file it is asked to encode.
+function magentaGeneration({ source = null } = {}) {
+  const model = { id: 'magenta-rt3', name: 'Magenta RealTime 3', engine: 'magenta' };
+  const ace = { id: 'ace-step-1.5', name: 'ACE-Step 1.5 Turbo', engine: 'ace-step' };
+  const runs = [];
+  const inputs = [];
+  const encoded = [];
+  const saved = [];
+  const generation = createGeneration({
+    models: {
+      model: (id) => [model, ace].find((item) => item.id === id), ready: async () => true, paths: () => ({ model: '/rt3.gguf' }),
+    },
+    engines: {
+      require: async () => ({ synth: 'audiocpp_cli', codec: 'mp3-codec' }),
+      async run(file, list) {
+        runs.push([file, list]);
+        const out = list[list.indexOf(file === 'mp3-codec' ? '-o' : '--out') + 1];
+        if (file === 'audiocpp_cli') {
+          if (list.includes('--audio')) inputs.push(await fs.readFile(list[list.indexOf('--audio') + 1]));
+          return fs.writeFile(out, wavOf(3, () => 1000, 2000));
+        }
+        if (out.endsWith('.wav')) return fs.writeFile(out, wavOf(2, () => 2000));
+        encoded.push(await fs.readFile(list[list.indexOf('-i') + 1]));
+        return fs.writeFile(out, Buffer.from([0xff, 0xfb, 0xb4, 0x00]));
+      },
+    },
+    tracks: {
+      get: async (id) => (id === source?.id ? source : null),
+      audioPath: (id) => '/history/' + id + '.mp3',
+      save: async (track) => saved.push(track),
+    },
+  });
+  async function make(body) {
+    generation.start({ caption: 'warm bass', model: model.id, duration: 30, seed: 7, ...body });
+    while (generation.running()) await delay(5);
+    assert.equal(generation.current().error, undefined);
+    return saved.at(-1);
+  }
+  return { generation, make, runs, inputs, encoded, ace };
+}
+
+const option = (args, name) => args.filter((arg, i) => args[i - 1] === '--request-option' && arg.startsWith(name + '='));
+
+test('Magenta RealTime 3 makes instrumental music of the chosen length on the best device', async () => {
+  const { make, runs, encoded } = magentaGeneration();
+  const track = await make({ lyrics: 'not sung', role: 'drums' });
+  const [[file, args]] = runs;
+  assert.equal(file, 'audiocpp_cli');
+  assert.deepEqual(args.slice(0, 8), ['--model', '/rt3.gguf', '--family', 'magenta_realtime_3', '--task', 'gen', '--backend', 'best']);
+  assert.equal(args[args.indexOf('--text') + 1], 'warm bass');
+  assert.equal(args[args.indexOf('--seed') + 1], '7');
+  assert.deepEqual(option(args, 'duration_sec'), ['duration_sec=30']);
+  assert.deepEqual(option(args, 'target_role'), ['target_role=drums']);
+  assert.equal(args.includes('--audio'), false);
+  assert.equal(wavDuration(encoded[0]), 3);
+  assert.deepEqual([track.lyrics, track.duration, track.role, track.accompany], ['', 30, 'drums', undefined]);
+});
+
+test('Magenta RealTime 3 adds a part to a track from the history, mixed or alone', async () => {
+  const source = { id: '12345678-1234-4321-a123-123456789abc', caption: 'Jazz piano' };
+  const { generation, make, runs, inputs, encoded, ace } = magentaGeneration({ source });
+  const body = { accompany: source.id, role: 'bass', duration: undefined };
+  const mixed = await make(body);
+  const [decode, synth] = runs;
+  assert.deepEqual(decode[1].slice(0, 2), ['-i', '/history/' + source.id + '.mp3']);
+  // The track goes to the model at 48 kHz.
+  assert.deepEqual([inputs[0].readUInt32LE(24), wavDuration(inputs[0])], [48000, 2]);
+  assert.deepEqual(option(synth[1], 'duration_sec'), []);
+  // The mix has the format and length of the track: 2000 + 1000.
+  assert.equal(wavDuration(encoded[0]), 2);
+  assert.equal(encoded[0].readInt16LE(44), 3000);
+  assert.deepEqual([mixed.duration, mixed.role, mixed.accompany, mixed.mix], [2, 'bass', { id: source.id, caption: 'Jazz piano' }, true]);
+
+  const alone = await make({ ...body, mix: false });
+  assert.equal(wavDuration(encoded[1]), 3);
+  assert.deepEqual([alone.duration, alone.mix], [3, false]);
+
+  assert.throws(() => generation.start({ caption: 'x', model: ace.id, duration: 30, accompany: source.id }), /cannot add a part/);
+  assert.throws(() => generation.start({ caption: 'x', model: ace.id, duration: 30, role: 'bass' }), /instruments/);
+  assert.throws(() => generation.start({ caption: 'x', model: 'magenta-rt3', ...body, loop: true }), /cannot be a loop/);
+  assert.throws(() => generation.start({ caption: 'x', model: 'magenta-rt3', ...body, role: 'vocals' }), /instruments/);
+  assert.throws(() => generation.start({ caption: 'x', model: 'magenta-rt3', accompany: '../etc' }), /Choose a track/);
+  generation.start({ caption: 'x', model: 'magenta-rt3', accompany: '12345678-1234-4321-a123-000000000000' });
+  while (generation.running()) await delay(5);
+  assert.match(generation.current().error, /no longer in the history/);
+});
+
+test('a part is mixed into the track at its rate and scaled down only when it would clip', () => {
+  const track = wavOf(1, (i) => i);
+  // At twice the rate: every other sample is on the track's grid, the others are between them.
+  const quiet = mixWav(track, wavOf(1, (i) => 10 * i, 2000));
+  assert.equal(wavDuration(quiet), 1);
+  assert.equal(quiet.readInt16LE(44 + 100 * 4), 100 + 2000);
+  assert.equal(quiet.readInt16LE(46 + 100 * 4), -2100);
+  // A shorter part leaves the end of the track as it was.
+  const short = mixWav(track, wavOf(1, () => 50, 4000).subarray(0, 44 + 400 * 4));
+  assert.equal(short.readInt16LE(44 + 900 * 4), 900);
+  const loud = mixWav(wavOf(1, () => 30000), wavOf(1, () => 30000));
+  assert.equal(loud.readInt16LE(44), 32767);
+  assert.equal(loud.readInt16LE(46), -32767);
+});
+
+test('a track is resampled for the model, and left alone when it already fits', () => {
+  const track = wavOf(1, (i) => 4 * i);
+  const up = resampleWav(track, 4000);
+  assert.deepEqual([up.readUInt32LE(24), up.readUInt16LE(22), wavDuration(up)], [4000, 2, 1]);
+  // Between two samples of the source: 4 * 100.25.
+  assert.equal(up.readInt16LE(44 + 401 * 4), 401);
+  assert.equal(up.readInt16LE(46 + 401 * 4), -401);
+  assert.equal(resampleWav(track, 1000), track);
 });

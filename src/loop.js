@@ -5,7 +5,7 @@ const MP3_FRAME = 1152;
 const ENCODER_DELAY = 528;
 
 // The samples of a 16-bit PCM WAV file, as the engines write it, with the offset of its audio data.
-function pcmOf(wav) {
+export function pcmOf(wav) {
   if (wav.toString('latin1', 0, 4) !== 'RIFF' || wav.toString('latin1', 8, 12) !== 'WAVE') throw new Error('The engine returned no WAV file.');
   let format = null;
   for (let at = 12; at + 8 <= wav.length;) {
@@ -102,7 +102,7 @@ export function gaplessMp3(mp3, length) {
   return Buffer.concat([tag, mp3]);
 }
 
-function wavHeader(channels, rate, size) {
+export function wavHeader(channels, rate, size) {
   const header = Buffer.alloc(44);
   header.write('RIFF', 0, 'latin1');
   header.writeUInt32LE(36 + size, 4);

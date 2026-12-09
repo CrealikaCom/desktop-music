@@ -4,30 +4,48 @@ import os from 'node:os';
 import path from 'node:path';
 import { ENGINES } from './engine.js';
 import { gaplessMp3, makeLoop, songLoop } from './loop.js';
-import { MusicError, stat } from './storage.js';
+import { mixWav, resampleWav, wavDuration } from './mix.js';
+import { MusicError, stat, TRACK_ID } from './storage.js';
 
 const LOOP_HINT = ', seamless loop, consistent groove, no intro, no outro, no fade';
 const SONG_BITRATE = 192;
+const MAGENTA_RATE = 48000;
 const MAX_SEED = 2 ** 31 - 1;
+// The instruments of a Magenta RealTime 3 part; `masked` leaves them to the model.
+export const ROLES = ['masked', 'bass', 'drums', 'other', 'bass+drums', 'bass+other', 'drums+other', 'bass+drums+other'];
 
 function inputOf(body, models) {
   const caption = typeof body?.caption === 'string' ? body.caption.trim() : '';
-  const lyrics = typeof body?.lyrics === 'string' ? body.lyrics.trim() : '';
   const model = models.model(body?.model);
-  const duration = body?.duration;
   const loop = body?.loop ?? false;
   const seed = body?.seed ?? randomInt(MAX_SEED + 1);
+  const accompany = body?.accompany ?? null;
+  const role = body?.role ?? 'masked';
+  const mix = body?.mix ?? true;
   if (!caption || caption.length > 1000) throw new MusicError(400, 'caption', 'Describe your music in 1 to 1,000 characters.');
-  if ((body.lyrics != null && typeof body.lyrics !== 'string') || lyrics.length > 5000) {
+  if ((body.lyrics != null && typeof body.lyrics !== 'string') || body.lyrics?.trim().length > 5000) {
     throw new MusicError(400, 'lyrics', 'Lyrics must be at most 5,000 characters.');
   }
   if (!model) throw new MusicError(400, 'model', 'Choose a model.');
   const engine = ENGINES[model.engine];
-  if (!engine.durations.includes(duration)) throw new MusicError(400, 'duration', 'Choose a supported duration.');
+  // A model without lyrics makes instrumental music: lyrics left in the form are not used.
+  const lyrics = engine.lyrics === false ? '' : body.lyrics?.trim() ?? '';
+  if (accompany !== null && (!engine.accompany || typeof accompany !== 'string' || !TRACK_ID.test(accompany))) {
+    throw new MusicError(400, 'accompany', engine.accompany ? 'Choose a track from the history.' : model.name + ' cannot add a part to a track.');
+  }
+  // A new part is as long as its track.
+  const duration = accompany ? null : body?.duration;
+  if (!accompany && !engine.durations.includes(duration)) throw new MusicError(400, 'duration', 'Choose a supported duration.');
   if (engine.songs && !lyrics) throw new MusicError(400, 'lyrics', model.name + ' needs lyrics to sing.');
   if (typeof loop !== 'boolean') throw new MusicError(400, 'loop', 'Invalid loop setting.');
+  if (loop && accompany) throw new MusicError(400, 'loop', 'A part for a track cannot be a loop.');
+  if (!ROLES.includes(role) || (role !== 'masked' && !engine.accompany)) throw new MusicError(400, 'role', 'Choose the instruments of the part.');
+  if (typeof mix !== 'boolean') throw new MusicError(400, 'mix', 'Invalid mix setting.');
   if (!Number.isInteger(seed) || seed < 0 || seed > MAX_SEED) throw new MusicError(400, 'seed', 'Seed must be between 0 and 2147483647.');
-  return { caption, lyrics, duration, loop, seed, model };
+  return {
+    caption, lyrics, duration, loop, seed, model,
+    ...(engine.accompany ? { role, ...(accompany ? { accompany, mix } : {}) } : {}),
+  };
 }
 
 async function encodeLoop(engines, codec, { wav, length }, output, signal) {
@@ -37,9 +55,15 @@ async function encodeLoop(engines, codec, { wav, length }, output, signal) {
   await fs.writeFile(output, gaplessMp3(await fs.readFile(output), length));
 }
 
+async function encodeMp3(engines, codec, wav, output, signal) {
+  await engines.run(codec, ['-i', wav, '-o', output, '-b', String(SONG_BITRATE)], 'MP3 encoding', signal);
+}
+
 export function createGeneration({ engines, models, tracks, device }) {
   let job = null;
   const deviceArgs = device ? ['--device', device] : [];
+  // audio.cpp takes the CPU unless told otherwise: `best` is the first GPU, then an integrated one, then the CPU.
+  const backendArgs = device ? ['--device-name', device] : ['--backend', 'best'];
 
   // ACE-Step: ace-lm plans the track, ace-synth renders it.
   async function makeTrack({ active, input, tools, dir, output, signal }) {
@@ -107,6 +131,50 @@ export function createGeneration({ engines, models, tracks, device }) {
     return { duration: Math.round(size * 8 / (SONG_BITRATE * 1000)), maxDuration: duration };
   }
 
+  // Magenta RealTime 3: audiocpp_cli writes a WAV file, either music of the chosen length or a new part for a
+  // track from the history, which can be mixed with that track. mp3-codec reads the track and writes the MP3.
+  async function makePart({ active, input, tools, dir, output, signal }) {
+    const { model, caption, duration, seed, loop, role, accompany, mix } = input;
+    const files = models.paths(model);
+    const part = path.join(dir, 'part.wav');
+    const args = [
+      '--model', files.model, '--family', 'magenta_realtime_3', '--task', 'gen', ...backendArgs,
+      '--threads', String(os.availableParallelism()), '--text', caption + (loop ? LOOP_HINT : ''), '--seed', String(seed),
+      '--request-option', 'target_role=' + role, '--out-format', 'pcm16', '--out', part,
+    ];
+    const track = path.join(dir, 'track.wav');
+    let source = null;
+    if (accompany) {
+      source = await tracks.get(accompany);
+      if (!source) throw new Error('The track to accompany is no longer in the history.');
+      active.phase = 'reading';
+      await engines.run(tools.codec, ['-i', tracks.audioPath(source.id), '-o', track], 'Track decoding', signal);
+      const audio = path.join(dir, 'input.wav');
+      await fs.writeFile(audio, resampleWav(await fs.readFile(track), MAGENTA_RATE), { mode: 0o600 });
+      args.push('--audio', audio);
+    } else {
+      args.push('--request-option', 'duration_sec=' + (loop ? Math.round(duration * 1.4) + 2 : duration));
+    }
+    active.phase = 'synthesizing';
+    await engines.run(tools.synth, args, 'Music generation', signal);
+    if (loop) {
+      active.phase = 'looping';
+      await encodeLoop(engines, tools.codec, makeLoop(await fs.readFile(part), duration), output, signal);
+      return { role };
+    }
+    let result = part;
+    if (source && mix) {
+      active.phase = 'mixing';
+      result = path.join(dir, 'mix.wav');
+      await fs.writeFile(result, mixWav(await fs.readFile(track), await fs.readFile(part)), { mode: 0o600 });
+    }
+    active.phase = 'encoding';
+    await encodeMp3(engines, tools.codec, result, output, signal);
+    if (!source) return { role };
+    const length = Math.round(wavDuration(await fs.readFile(result)));
+    return { role, duration: length, accompany: { id: source.id, caption: source.caption }, mix };
+  }
+
   function current() {
     if (!job) return null;
     const { id, phase, title, trackId, error } = job;
@@ -123,7 +191,7 @@ export function createGeneration({ engines, models, tracks, device }) {
       signal.throwIfAborted();
       dir = await fs.mkdtemp(path.join(os.tmpdir(), 'crealika-music-'));
       const output = path.join(dir, 'output.mp3');
-      const make = ENGINES[model.engine].songs ? makeSong : makeTrack;
+      const make = { 'ace-step': makeTrack, yue2: makeSong, magenta: makePart }[model.engine];
       const details = await make({ active, input, tools, dir, output, signal });
       const audio = await stat(output);
       if (!audio?.isFile() || !audio.size) throw new Error('The engine returned no MP3 file.');

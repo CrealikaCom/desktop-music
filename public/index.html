@@ -28,7 +28,7 @@
           <label for="caption">Describe the sound</label>
           <textarea id="caption" class="cr-input" rows="4" maxlength="1000" required placeholder="A dusty jazz piano, warm bass and brushed drums…"></textarea>
         </div>
-        <div class="cr-field">
+        <div id="lyrics-field" class="cr-field">
           <label for="lyrics">Lyrics <span id="lyrics-optional" class="muted">· optional</span></label>
           <textarea id="lyrics" class="cr-input" rows="3" maxlength="5000" placeholder="Leave blank for an instrumental track"></textarea>
         </div>
@@ -40,8 +40,36 @@
           <span id="model-notice-text"></span>
           <button id="choose-models" class="cr-button" type="button">Open Models</button>
         </div>
-        <div class="fields">
+        <div id="part-fields" class="part-fields" hidden>
           <div class="cr-field">
+            <label for="accompany">Add a part to</label>
+            <select id="accompany" class="cr-input"><option value="">Nothing: make new music</option></select>
+          </div>
+          <div class="fields">
+            <div class="cr-field">
+              <label for="role">Instruments</label>
+              <select id="role" class="cr-input">
+                <option value="masked">Any</option>
+                <option value="bass">Bass</option>
+                <option value="drums">Drums</option>
+                <option value="other">Other instruments</option>
+                <option value="bass+drums">Bass and drums</option>
+                <option value="bass+other">Bass and other</option>
+                <option value="drums+other">Drums and other</option>
+                <option value="bass+drums+other">Bass, drums and other</option>
+              </select>
+            </div>
+            <div id="mix-field" class="cr-field" hidden>
+              <label for="mix">Result</label>
+              <select id="mix" class="cr-input">
+                <option value="mix">Track with part</option>
+                <option value="part">Part only</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div class="fields">
+          <div id="duration-field" class="cr-field">
             <label id="duration-label" for="duration">Duration</label>
             <select id="duration" class="cr-input"></select>
           </div>
@@ -50,7 +78,7 @@
             <input class="cr-input" type="number" id="seed" min="0" max="2147483647" step="1" placeholder="Random">
           </div>
         </div>
-        <div class="loop-setting">
+        <div id="loop-setting" class="loop-setting">
           <label class="check"><input id="loop" type="checkbox"> Create a loop</label>
           <p id="loop-hint" class="muted" hidden>Install or update the acestep.cpp engine in Crealika Desktop to create loops.</p>
         </div>

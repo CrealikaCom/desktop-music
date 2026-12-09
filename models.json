@@ -48,6 +48,13 @@
       "size": 530497344,
       "sha256": "93e49dfb1970e89ad64cacb17cf13b5d05f6bb30ef7ed3adae3050bcb728638a",
       "url": "https://huggingface.co/Serveurperso/YuE2-GGUF/resolve/e630f2b8f6aedf8254c3186438633c1b5eeaf80a/YuE2-Vae-F32.gguf"
+    },
+    "magenta-rt3": {
+      "dir": "magenta",
+      "name": "magenta-rt3-base-q8_0.gguf",
+      "size": 3594652384,
+      "sha256": "a2446c79d8dac9d6558a8decefbc7f442008caf31c05ee1a744de0980ae5a429",
+      "url": "https://huggingface.co/audio-cpp/Magenta-RealTime-3-GGUF/resolve/fb49737d6362de908cd4528406252ca534791cd1/magenta-rt3-base-q8_0.gguf"
     }
   },
   "models": [
@@ -120,6 +127,30 @@
         "name": "CC BY-NC 4.0 with a permission for individual creators",
         "url": "https://github.com/multimodal-art-projection/YuE/blob/main/MODEL_LICENSE",
         "terms": "For non-commercial use. Individual creators may also publish and sell the songs they make with it. Companies need a separate license for commercial use. Illegal, harmful or deceptive use is not allowed."
+      }
+    },
+    {
+      "id": "magenta-rt3",
+      "name": "Magenta RealTime 3",
+      "description": "Instrumental music from a style, or a new bass, drum or other part for a track from your history. Needs about 4 GB of video memory.",
+      "engine": "magenta",
+      "files": {
+        "model": "magenta-rt3"
+      },
+      "sources": [
+        {
+          "name": "Magenta RealTime 3",
+          "url": "https://huggingface.co/google/magenta-realtime-3"
+        },
+        {
+          "name": "GGUF files",
+          "url": "https://huggingface.co/audio-cpp/Magenta-RealTime-3-GGUF"
+        }
+      ],
+      "license": {
+        "name": "CC BY 4.0",
+        "url": "https://github.com/magenta/magenta-realtime/blob/main/MODEL-MRT3.md#terms-of-use",
+        "terms": "Weights by Google (Magenta RealTime 3). Google claims no rights in the music you make. Do not make music that infringes the rights of others, including copyrights."
       }
     }
   ]

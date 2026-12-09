@@ -30,11 +30,13 @@ const player = createPlayer({
 });
 $('player').replaceWith(player.element);
 const tabs = ['generate', 'history', 'models'];
-const running = new Set(['starting', 'planning', 'synthesizing', 'looping', 'saving']);
+const running = new Set(['starting', 'reading', 'planning', 'synthesizing', 'looping', 'mixing', 'encoding', 'saving']);
 const phaseLabels = {
-  starting: 'Preparing the model', planning: 'Planning the track', synthesizing: 'Synthesizing audio',
-  looping: 'Joining the loop', saving: 'Saving MP3', cancelled: 'Generation cancelled', failed: 'Generation failed',
+  starting: 'Preparing the model', reading: 'Reading the track', planning: 'Planning the track', synthesizing: 'Synthesizing audio',
+  looping: 'Joining the loop', mixing: 'Mixing the parts', encoding: 'Encoding MP3', saving: 'Saving MP3',
+  cancelled: 'Generation cancelled', failed: 'Generation failed',
 };
+const roleLabels = Object.fromEntries([...$('role').options].map(({ value, textContent }) => [value, textContent]));
 const bytes = (value) => (value / 1e9).toFixed(2) + ' GB';
 let tab = 'generate';
 let state = null;
@@ -92,18 +94,53 @@ const header = mountAppHeader({
   },
 });
 
-// Durations and lyrics depend on the engine of the selected model.
+// Durations, lyrics and the part settings depend on the engine of the selected model.
 function renderEngineOptions(id) {
   if ($('duration').dataset.engine === id) return;
   $('duration').dataset.engine = id;
-  const { durations, defaultDuration, songs } = state.engines[id];
+  const { durations, defaultDuration, songs, lyrics, accompany } = state.engines[id];
   $('duration').replaceChildren(...durations.map((duration) => node('option', {
     value: duration, textContent: songs ? duration / 60 + ' min' : duration + ' sec', selected: duration === defaultDuration,
   })));
   $('duration-label').textContent = songs ? 'Maximum duration' : 'Duration';
+  $('lyrics-field').hidden = !lyrics;
   $('lyrics').required = songs;
   $('lyrics').placeholder = songs ? '[verse]\n…\n\n[chorus]\n…' : 'Leave blank for an instrumental track';
   $('lyrics-optional').hidden = songs;
+  $('part-fields').hidden = !accompany;
+  if (accompany) void loadSources();
+}
+
+// The tracks a new part can be made for: the latest ones, and the one chosen before.
+let sourceRequest = 0;
+async function loadSources(chosen = $('accompany').value) {
+  const request = ++sourceRequest;
+  try {
+    const { tracks } = await api('/api/tracks?limit=100');
+    if (request !== sourceRequest) return;
+    const current = $('accompany').value;
+    const options = tracks.map((track) => node('option', { value: track.id, textContent: track.caption + ' · ' + formatTime(track.duration) }));
+    $('accompany').replaceChildren($('accompany').options[0], ...options);
+    $('accompany').value = [chosen, current].find((id) => id && tracks.some((track) => track.id === id)) ?? '';
+    renderComposer();
+  } catch (error) {
+    if (request === sourceRequest) showToast(error.message);
+  }
+}
+
+// Opens a track for a new part with the first model that can make one.
+function accompanyTrack(item) {
+  const model = state.models.find((candidate) => state.engines[candidate.engine].accompany);
+  $('model').value = model.id;
+  renderComposer();
+  const option = [...$('accompany').options].find(({ value }) => value === item.id);
+  if (!option) $('accompany').append(node('option', { value: item.id, textContent: item.caption + ' · ' + formatTime(item.duration) }));
+  $('accompany').value = item.id;
+  void loadSources(item.id);
+  message('form-error');
+  renderComposer();
+  selectTab('generate');
+  $('caption').focus();
 }
 
 function renderComposer() {
@@ -111,10 +148,15 @@ function renderComposer() {
   const model = state.models.find(({ id }) => id === $('model').value);
   const engine = state.engines[model.engine];
   renderEngineOptions(model.engine);
+  const accompanying = engine.accompany && Boolean($('accompany').value);
+  $('duration-field').hidden = accompanying;
+  $('loop-setting').hidden = accompanying;
+  $('mix-field').hidden = !accompanying;
   const phase = state.generation?.phase;
   const busy = running.has(phase);
   const engineMissing = !engine.ready;
-  $('generate').disabled = action || busy || !model.ready || engineMissing || ($('loop').checked && !engine.looping);
+  const looping = $('loop').checked && !accompanying;
+  $('generate').disabled = action || busy || !model.ready || engineMissing || (looping && !engine.looping);
   $('cancel').hidden = !busy;
   $('cancel').disabled = action;
   $('model-notice').hidden = model.ready && !engineMissing;
@@ -126,6 +168,7 @@ function renderComposer() {
 
 $('model').onchange = renderComposer;
 $('loop').onchange = renderComposer;
+$('accompany').onchange = renderComposer;
 $('form').onsubmit = async (event) => {
   event.preventDefault();
   action = true;
@@ -133,9 +176,12 @@ $('form').onsubmit = async (event) => {
   renderComposer();
   try {
     const seed = $('seed').value;
+    const { engine } = state.models.find(({ id }) => id === $('model').value);
+    const accompany = state.engines[engine].accompany ? $('accompany').value || null : null;
     state.generation = await api('/api/generate', 'POST', {
       caption: $('caption').value, lyrics: $('lyrics').value, model: $('model').value,
-      duration: Number($('duration').value), loop: $('loop').checked, seed: seed ? Number(seed) : null,
+      duration: Number($('duration').value), loop: !accompany && $('loop').checked, seed: seed ? Number(seed) : null,
+      ...(state.engines[engine].accompany ? { role: $('role').value, accompany, mix: $('mix').value === 'mix' } : {}),
     });
   } catch (error) {
     message('form-error', error.message);
@@ -168,11 +214,14 @@ function renderSave(button, published, saving = false) {
 
 const playable = (item) => Object.assign(item, { src: '/api/tracks/' + item.id + '/audio' });
 
-// Download, delete and, for a signed-in user, save to the Media Library.
+// Download, add a part, delete and, for a signed-in user, save to the Media Library.
 function trackActions(item) {
   const download = createIconButton('download', 'Download MP3', { href: item.src, download: item.id + '.mp3' });
   const remove = createIconButton('trash', 'Delete', { class: 'is-danger', onclick: () => removeTrack(item) });
-  if (!state?.user) return [download, remove];
+  const partModel = state?.models.find((model) => state.engines[model.engine].accompany);
+  const part = partModel
+    ? [createIconButton('music', 'Add a part with ' + partModel.name, { onclick: () => accompanyTrack(item) })] : [];
+  if (!state?.user) return [download, ...part, remove];
   const save = createIconButton('save', '', { 'data-save': item.id });
   renderSave(save, item.published);
   save.onclick = async () => {
@@ -187,7 +236,7 @@ function trackActions(item) {
     }
     render(item.published);
   };
-  return [download, save, remove];
+  return [download, ...part, save, remove];
 }
 
 async function removeTrack(item) {
@@ -205,16 +254,21 @@ async function removeTrack(item) {
   }
   if (player.track?.id === item.id) player.show(null);
   if (tab === 'history') void loadHistory();
+  if (!$('part-fields').hidden) void loadSources();
 }
 
 // Under the player: the track in it.
 function renderLatest() {
   const { track } = player;
   if (!track) return $('latest').replaceChildren(node('p', { className: 'muted' }, 'Your track will appear here.'));
-  const detail = [track.modelName, formatTime(track.duration), track.bpm && track.bpm + ' BPM', track.key, track.loop && 'Loop'];
+  const role = track.role && track.role !== 'masked' && roleLabels[track.role];
+  const detail = [track.modelName, formatTime(track.duration), track.bpm && track.bpm + ' BPM', track.key, role, track.loop && 'Loop'];
+  const source = track.accompany
+    ? [node('p', { className: 'muted' }, (track.mix ? 'Mixed with “' : 'A part for “') + track.accompany.caption + '”')] : [];
   $('latest').replaceChildren(
     node('div', { className: 'track-heading' }, node('h3', { title: track.caption }, track.caption), ...trackActions(track)),
     node('p', { className: 'muted' }, detail.filter(Boolean).join(' · ')),
+    ...source,
     node('p', { className: 'muted' }, new Date(track.createdAt).toLocaleString() + ' · Seed ' + track.seed),
   );
 }
@@ -239,7 +293,11 @@ function openTrack(item) {
   $('seed').value = '';
   if (state.models.some(({ id }) => id === item.model)) $('model').value = item.model;
   $('loop').checked = item.loop;
+  if (item.role) $('role').value = item.role;
+  if (item.accompany) $('mix').value = item.mix ? 'mix' : 'part';
+  $('accompany').value = '';
   renderComposer();
+  if (!$('part-fields').hidden) void loadSources(item.accompany?.id ?? '');
   // A song can be shorter than the duration it was made with.
   const durations = [...$('duration').options].map(({ value }) => Number(value));
   $('duration').value = durations.find((value) => value >= (item.maxDuration ?? item.duration)) ?? durations.at(-1);
@@ -394,6 +452,7 @@ function refresh() {
       const id = newTrack || player.track?.id;
       if (id) void loadTrack(id);
       if (tab === 'history') void loadHistory();
+      if (newTrack && !$('part-fields').hidden) void loadSources();
     }
   }).catch((error) => {
     message('connection-error', 'Could not refresh Music. ' + error.message);

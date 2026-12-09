@@ -5,5 +5,5 @@
   "description": "Generate music on your computer.",
   "runtime": "node",
   "entry": "server.js",
-  "engines": ["ace-step", "yue2"]
+  "engines": ["ace-step", "yue2", "magenta"]
 }

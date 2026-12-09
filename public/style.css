@@ -20,7 +20,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--cr-focus); outl
 
 .studio { display: grid; grid-template-columns: minmax(285px, .91fr) minmax(0, 1.09fr); gap: 20px; align-items: start; }
 .panel { border: 1px solid var(--cr-border); background: var(--cr-surface); border-radius: var(--cr-radius-panel); padding: 22px; min-width: 0; }
-.composer, .playback, .secondary { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.composer, .playback, .secondary, .part-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .cr-input { box-sizing: border-box; width: 100%; }
 textarea.cr-input { resize: vertical; font: inherit; min-height: 70px; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }

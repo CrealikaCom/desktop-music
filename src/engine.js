@@ -24,11 +24,13 @@ async function findExecutable(name, directories) {
   return null;
 }
 
-// Every loop is encoded with the mp3-codec of acestep.cpp.
+// Every loop is encoded with the mp3-codec of acestep.cpp. Engines that write only WAV (`codec`) need it for
+// every track.
 const LOOP_TOOLS = { codec: 'mp3-codec' };
 
 // Durations are in seconds. ACE-Step makes a track of the chosen length; YuE2 writes a song that ends by itself
-// and stops at the chosen length.
+// and stops at the chosen length. Magenta RealTime 3 takes no lyrics: it makes instrumental music, or a new part
+// for a track (`accompany`), as long as that track.
 export const ENGINES = {
   'ace-step': {
     name: 'acestep.cpp', tools: { planner: 'ace-lm', synth: 'ace-synth' },
@@ -37,6 +39,10 @@ export const ENGINES = {
   yue2: {
     name: 'yue2.cpp', tools: { synth: 'yue-synth' },
     durations: [60, 120, 180, 240, 300, 360], defaultDuration: 360, songs: true,
+  },
+  magenta: {
+    name: 'audio.cpp (Magenta RealTime 3)', tools: { synth: 'audiocpp_cli' },
+    durations: [15, 30, 60, 90, 120], defaultDuration: 30, lyrics: false, accompany: true, codec: true,
   },
 };
 
@@ -90,17 +96,21 @@ export function createEngines({ dir, env = process.env }) {
     async status() {
       const looping = Boolean(await find('ace-step', LOOP_TOOLS));
       return Object.fromEntries(await Promise.all(Object.entries(ENGINES).map(async ([id, engine]) => {
-        const { name, durations, defaultDuration, songs = false } = engine;
-        return [id, { name, durations, defaultDuration, songs, ready: Boolean(await find(id, engine.tools)), looping }];
+        const { name, durations, defaultDuration, songs = false, lyrics = true, accompany = false, codec = false } = engine;
+        const ready = Boolean(await find(id, engine.tools)) && (!codec || looping);
+        return [id, { name, durations, defaultDuration, songs, lyrics, accompany, ready, looping }];
       })));
     },
     async require(id, loop) {
-      const { name, tools } = ENGINES[id];
+      const { name, tools, codec } = ENGINES[id];
       const selected = await find(id, tools);
       if (!selected) throw new MusicError(409, 'engine_missing', 'Install the ' + name + ' engine in Crealika Desktop to use this model.');
-      if (!loop) return selected;
+      if (!loop && !codec) return selected;
       const codecs = await find('ace-step', LOOP_TOOLS);
-      if (!codecs) throw new MusicError(409, 'engine_outdated', 'Install or update the acestep.cpp engine in Crealika Desktop to create a loop.');
+      if (!codecs) {
+        throw new MusicError(409, 'engine_outdated', 'Install or update the acestep.cpp engine in Crealika Desktop to '
+          + (codec ? 'encode MP3 files.' : 'create a loop.'));
+      }
       return { ...selected, ...codecs };
     },
     run,
